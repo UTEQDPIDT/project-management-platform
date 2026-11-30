@@ -295,7 +295,7 @@ export default function ConstanciasPage() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Acciones del documento"><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => void openPreview(recognition)}><Eye /> Ver archivo</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void openPreview(recognition)}><Eye /> Vista previa</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void downloadFile(recognition)}><Download /> Descargar editable</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setRefreshing(recognition)}><RefreshCw /> Actualizar documento</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => openEdit(recognition)}><Edit /> Modificar datos</DropdownMenuItem>

@@ -43,6 +43,7 @@ COPY --from=builder /app/packages/types/package.json ./packages/types/package.js
 # Copy the API build
 COPY --from=builder --chown=app:app /app/apps/api/dist ./apps/api/dist
 COPY --from=prune --chown=app:app /app/apps/web/app/letterhead.pdf ./apps/web/app/letterhead.pdf
+COPY --from=prune --chown=app:app /app/apps/web/app/letterhead.png ./apps/web/app/letterhead.png
 
 USER app
 EXPOSE 3001
