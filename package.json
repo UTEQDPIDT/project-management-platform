@@ -22,7 +22,8 @@
     "pnpm": ">=9.0.0"
   },
   "dependencies": {
-    "@nestjs/cli": "^11.0.16"
+    "@nestjs/cli": "^11.0.16",
+    "docx": "^9.16.0"
   },
   "volta": {
     "node": "20.10.0"

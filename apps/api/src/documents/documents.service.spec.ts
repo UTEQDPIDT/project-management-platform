@@ -7,6 +7,7 @@ import { Writable } from 'node:stream';
 import { Activity } from '../schemas/activities.schema';
 import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
+import { Team } from '../schemas/team.schema';
 import { Recognition } from './document.schema';
 import { DocumentsService } from './documents.service';
 import { renderRecognition } from './recognition-pdf';
@@ -21,6 +22,7 @@ describe('DocumentsService eligibility', () => {
   const projects = { find: jest.fn(), findById: jest.fn() };
   const activities = { find: jest.fn() };
   const recognitions = { findById: jest.fn(), findOneAndUpdate: jest.fn() };
+  const teams = { findById: jest.fn() };
   let service: DocumentsService;
 
   beforeEach(async () => {
@@ -34,6 +36,7 @@ describe('DocumentsService eligibility', () => {
         { provide: getModelToken(User.name), useValue: users },
         { provide: getModelToken(Project.name), useValue: projects },
         { provide: getModelToken(Activity.name), useValue: activities },
+        { provide: getModelToken(Team.name), useValue: teams },
       ],
     }).compile();
     service = module.get(DocumentsService);
@@ -64,7 +67,11 @@ describe('DocumentsService eligibility', () => {
     { validationStatus: ProjectValidation.FIRST_VALIDATION, team: { memberships: [{ _id: membershipId, user: userId, status: 'ACTIVE' }] }, excludedTeamMemberships: [membershipId] },
   ])('refuses issuance for ineligible projects', async (project) => {
     projects.findById.mockReturnValue({
-      populate: () => ({ populate: () => Promise.resolve(project) }),
+      populate: jest.fn().mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockResolvedValue(project),
+        }),
+      }),
     });
     await expect(service.create({ userId, projectId, folio: '123' })).rejects.toBeInstanceOf(BadRequestException);
     expect(activities.find).not.toHaveBeenCalled();
@@ -87,7 +94,11 @@ describe('DocumentsService eligibility', () => {
     };
     users.findOne.mockResolvedValue(user);
     projects.findById.mockReturnValue({
-      populate: () => ({ populate: () => Promise.resolve(project) }),
+      populate: jest.fn().mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockResolvedValue(project),
+        }),
+      }),
     });
     activities.find.mockReturnValue({ lean: () => Promise.resolve([
       { name: 'Terminada', status: Status.COMPLETED },
@@ -128,9 +139,13 @@ describe('DocumentsService eligibility', () => {
       issuedAt: new Date(), folio: '123', year: 2025,
     });
     projects.findById.mockReturnValue({
-      populate: () => ({ populate: () => Promise.resolve({
-        validationStatus: ProjectValidation.UNDER_REVIEW, owner: userId,
-      }) }),
+      populate: jest.fn().mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockResolvedValue({
+            validationStatus: ProjectValidation.UNDER_REVIEW, owner: userId,
+          }),
+        }),
+      }),
     });
 
     await expect(service.refresh(id)).rejects.toBeInstanceOf(BadRequestException);

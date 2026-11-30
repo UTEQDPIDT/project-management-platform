@@ -12,6 +12,7 @@ import { Team } from '../schemas/team.schema';
 import { Recognition } from './document.schema';
 import { CreateRecognitionDto, UpdateRecognitionDto } from './dto/recognition.dto';
 import { renderRecognition } from './recognition-pdf';
+import { renderRecognitionDocx } from './recognition-docx';
 
 @Injectable()
 export class DocumentsService {
@@ -77,6 +78,97 @@ export class DocumentsService {
       chunks.push(chunk);
     }
     return Buffer.concat(chunks);
+  }
+
+  async getFileDocx(id: string): Promise<Buffer> {
+    this.validId(id);
+    const recognition = await this.recognitions.findById(id).populate('userId').populate('projectId');
+    if (!recognition) throw new NotFoundException('Constancia no encontrada.');
+
+    const user = recognition.userId as any;
+    let project = recognition.projectId as any;
+
+    if (!user || !project) throw new NotFoundException('Usuario o proyecto no encontrados.');
+
+    // Re-fetch project with all required populate fields
+    project = await this.projects.findById(project._id)
+      .populate({ path: 'team', select: 'teamName memberships' })
+      .populate('program')
+      .populate('impactAreas prioritiesPND sustainableObjectives innovationLines innovationLinesSubcategories');
+    
+    if (!project) throw new NotFoundException('Proyecto no encontrado.');
+
+    const activities = await this.activities.find({ entityId: project._id, entityType: EntityType.PROJECT }).lean();
+    const progress = activities.length
+      ? Math.round(100 * activities.filter((activity) => activity.status === Status.COMPLETED).length / activities.length)
+      : 0;
+
+    const userName = recognition.customUserName || [user.givenName, user.familyName].filter(Boolean).join(' ');
+
+    // Determine user team membership
+    let userTeamMembership = 'Líder de Proyecto';
+    if (project.team) {
+      const team = await this.teams.findById(project.team);
+      if (team) {
+        const teamMember = team.memberships?.find((m) => m.user?.toString() === user._id.toString() || (m.user as any)?._id?.toString() === user._id.toString());
+        if (teamMember) {
+          userTeamMembership = teamMember.role === 'OWNER'
+            ? 'Líder de Grupo de Investigación'
+            : 'Miembro de Grupo de Investigación';
+        }
+      }
+    }
+
+    const activeTeamMembers = project.team
+      ? await this.getActiveTeamMembers(project.team as unknown as Types.ObjectId)
+      : [];
+
+    const names = (values: { name: string }[] | undefined) => (values || []).map((value) => value.name);
+    const statusLabels: Record<ProjectStatus, string> = {
+      [ProjectStatus.PENDING]: 'Pendiente',
+      [ProjectStatus.IN_PROGRESS]: 'En progreso',
+      [ProjectStatus.COMPLETED]: 'Completado',
+      [ProjectStatus.CLOSED]: 'Cerrado',
+    };
+
+    const docx = await renderRecognitionDocx({
+      recognitionType: recognition.recognitionType || RecognitionType.CONSTANCIA,
+      issuedAt: recognition.issuedAt,
+      folio: recognition.folio,
+      year: recognition.year,
+      userName,
+      userTitle: user.title || '',
+      userTeamMembership,
+      projectName: project.name,
+      objective: project.objective,
+      projectStatus: statusLabels[project.status] || project.status,
+      progress,
+      organization: project.organization || '',
+      program: typeof project.program === 'string'
+        ? project.program
+        : (project.program && typeof project.program === 'object' && 'name' in project.program
+          ? (project.program as any).name
+          : ''),
+      trlRating: project.trlRating || 0,
+      impactLevel: project.impactLevel || '',
+      startDate: project.startDate,
+      endDate: project.endDate,
+      impacts: names(project.impactAreas as unknown as { name: string }[] | undefined),
+      sustainability: names(project.sustainableObjectives as unknown as { name: string }[] | undefined),
+      priorities: names(project.prioritiesPND as unknown as { name: string }[] | undefined),
+      lines: names(project.innovationLines as unknown as { name: string }[] | undefined),
+      subcategories: names(project.innovationLinesSubcategories as unknown as { name: string }[] | undefined),
+      activeTeamMembers,
+      team: project.team ? (project.team as any).teamName : undefined,
+      activities: activities.map((activity) => ({
+        name: activity.name,
+        status: activity.status,
+        dueDate: activity.dueDate,
+      })),
+      customHours: recognition.customHours,
+    });
+
+    return docx;
   }
 
   private async prepare(
@@ -301,21 +393,24 @@ export class DocumentsService {
     const fileId = await this.upload(pdf);
     let updated: Recognition | null;
     try {
+      const updateData: Record<string, unknown> = {
+        userId: existing.userId,
+        userName,
+        userEmail: user.email,
+        userAvatarUrl: user.avatarUrl,
+        projectId: existing.projectId,
+        projectName: project.name,
+        fileId,
+        recognitionType,
+      };
+      if (dto) {
+        updateData.folio = folio;
+        updateData.customUserName = dto.customUserName;
+        updateData.customHours = dto.customHours;
+      }
       updated = await this.recognitions.findOneAndUpdate(
         { _id: id, fileId: existing.fileId },
-        {
-          userId: existing.userId,
-          userName,
-          userEmail: user.email,
-          userAvatarUrl: user.avatarUrl,
-          projectId: existing.projectId,
-          projectName: project.name,
-          folio,
-          fileId,
-          recognitionType,
-          customUserName: dto?.customUserName,
-          customHours: dto?.customHours,
-        },
+        updateData,
         { new: true },
       );
       if (!updated) throw new ConflictException('La constancia fue modificada por otro usuario. Actualice la página.');

@@ -46,6 +46,15 @@ export class DocumentsController {
     res.send(pdf);
   }
 
+  @Get(':id/file/docx')
+  async fileDocx(@Req() req: RequestWithUser, @Param('id') id: string, @Res() res: Response) {
+    this.requireAdmin(req);
+    const docx = await this.documents.getFileDocx(id);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', 'attachment; filename="constancia.docx"');
+    res.send(docx);
+  }
+
   @Post()
   create(@Req() req: RequestWithUser, @Body() dto: CreateRecognitionDto) {
     this.requireAdmin(req);
