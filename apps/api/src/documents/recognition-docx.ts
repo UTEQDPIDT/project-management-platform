@@ -1,4 +1,10 @@
-import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, BorderStyle, AlignmentType, UnderlineType, VerticalAlign, convertInchesToTwip } from 'docx';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import {
+  Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, AlignmentType,
+  VerticalAlign, LevelFormat, Header, ImageRun,
+  HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom,
+} from 'docx';
 import { RecognitionContent } from './recognition-pdf';
 import { Status, RecognitionType } from '@repo/types';
 
@@ -10,90 +16,104 @@ const date = (value?: Date) =>
     : 'No especificada';
 
 const arialRun = (text: string, options?: { bold?: boolean; italic?: boolean }) =>
-  new TextRun({ text, font: 'Arial', ...options });
+  new TextRun({ text, font: 'Arial', size: 20, ...options }); // 10pt, same as the PDF
+
+const BULLETS = 'recognition-bullets';
+const bullet = (text: string) =>
+  new Paragraph({
+    children: [arialRun(text)],
+    numbering: { reference: BULLETS, level: 0 },
+    spacing: { after: 50 },
+  });
+
+// Letter size, same margins as the PDF (pt * 20 = twips)
+const PAGE = { width: 12240, height: 15840 };
+const MARGINS = { top: 1700, bottom: 1600, left: 1300, right: 1300, header: 0, footer: 0 };
+
+async function buildLetterheadHeader(): Promise<Header | undefined> {
+  const path = process.env.LETTERHEAD_DOCX_PATH ||
+    resolve(__dirname, '../../../web/app/letterhead.png');
+  let data: Buffer;
+  try {
+    data = await readFile(path);
+  } catch {
+    return undefined; // no letterhead available: still generate the document
+  }
+  return new Header({
+    children: [
+      new Paragraph({
+        children: [
+          new ImageRun({
+            type: 'png', // remove this line if you're on docx v8
+            data,
+            transformation: { width: 816, height: 1056 }, // 8.5x11in at 96dpi, full page
+            floating: {
+              horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: 0 },
+              verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: 0 },
+              behindDocument: true,
+              allowOverlap: true,
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function activitySection(title: string, items: RecognitionContent['activities']): Paragraph[] {
+  if (!items.length) return [];
+  return [
+    new Paragraph({
+      children: [arialRun(title, { bold: true })],
+      spacing: { before: 100, after: 100 },
+    }),
+    ...items.map((a) => bullet(`${a.name} (Fecha de vencimiento: ${date(a.dueDate)})`)),
+  ];
+}
 
 export async function renderRecognitionDocx(content: RecognitionContent): Promise<Buffer> {
   const docContent: (Paragraph | Table)[] = [];
+  const isRecommendation = content.recognitionType === RecognitionType.RECOMENDACION;
 
-  // Add header with date and folio
   docContent.push(
+    new Paragraph({
+      children: [arialRun(`Querétaro, Qro., ${date(content.issuedAt)}`)],
+      alignment: AlignmentType.RIGHT,
+    }),
+    new Paragraph({
+      children: [arialRun(`UTEQ/DPIDT/INV/${content.folio || 'No especificado'}/${content.year || 'No especificado'}`)],
+      alignment: AlignmentType.RIGHT,
+    }),
     new Paragraph({
       children: [
-        arialRun(`Querétaro, Qro., ${date(content.issuedAt)}`),
+        arialRun('Asunto: ', { bold: true }),
+        arialRun(isRecommendation ? 'Recomendación de horas' : 'Constancia de investigación'),
       ],
       alignment: AlignmentType.RIGHT,
+      spacing: { after: 300 },
     }),
-  );
-
-  docContent.push(
-    new Paragraph({
-      children: [arialRun(`UTEQ/DPIDT/INV/${content.folio || 'No especificado'}/${content.year || 'No especificado'}`),],
-      alignment: AlignmentType.RIGHT,
-    }),
-  );
-
-  if (content.recognitionType == RecognitionType.CONSTANCIA) {
-    docContent.push(
-      new Paragraph({
-        children: [
-          arialRun(`Asunto: `, { bold: true }),
-          arialRun(`Constancia de investigación`),],
-        alignment: AlignmentType.RIGHT,
-        spacing: { after: 300 },
-      }),
-    );
-  }
-
-  if (content.recognitionType == RecognitionType.RECOMENDACION) {
-    docContent.push(
-      new Paragraph({
-        children: [
-          arialRun(`Asunto: `, { bold: true }),
-          arialRun(`Recomendación de horas`),],
-        alignment: AlignmentType.RIGHT,
-        spacing: { after: 300 },
-      }),
-    );
-  }
-
-  // Add title
-  docContent.push(
     new Paragraph({
       children: [arialRun('A QUIEN CORRESPONDA', { bold: true })],
-      alignment: AlignmentType.LEFT,
       spacing: { after: 200 },
     }),
-  );
-
-  // Add main content
-  const userName = content.userName || 'No especificado';
-  const projectName = content.projectName || 'No especificado';
-  
-  docContent.push(
     new Paragraph({
       children: [
         arialRun('La Dirección de Posgrado, Investigación y Desarrollo Tecnológico, por medio de la presente, hace '),
         arialRun('constar', { bold: true }),
-        arialRun(` que el/la ${content.userTitle || ''} ${content.userName} se encuentra registrado(a) como `),
+        arialRun(' que el/la '),
+        arialRun(`${content.userTitle || ''} ${content.userName || ''}`.trim(), { bold: true }),
+        arialRun(' se encuentra registrado(a) como '),
         arialRun(content.userTeamMembership || 'Líder de Proyecto', { bold: true }),
         arialRun(' en la Plataforma de Registro de Eventos y Proyectos (PREP) de la Universidad Tecnológica de Querétaro, desarrollando el proyecto titulado: '),
       ],
       alignment: AlignmentType.JUSTIFIED,
       spacing: { after: 200 },
     }),
-  );
-
-  // Project name
-  docContent.push(
     new Paragraph({
-      children: [arialRun(projectName, { bold: true })],
+      children: [arialRun(content.projectName || 'No especificado', { bold: true })],
       alignment: AlignmentType.CENTER,
       spacing: { after: 200 },
     }),
-  );
-
-  // Project details intro
-  docContent.push(
     new Paragraph({
       children: [arialRun('A continuación, se detallan las características generales del proyecto registrado en la Plataforma:')],
       alignment: AlignmentType.JUSTIFIED,
@@ -101,178 +121,80 @@ export async function renderRecognitionDocx(content: RecognitionContent): Promis
     }),
   );
 
-  // Project table
-  const tableRows = [
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Campo', { bold: true })] })], verticalAlign: VerticalAlign.CENTER }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Especificación', { bold: true })] })], verticalAlign: VerticalAlign.CENTER }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Organización')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(content.organization || '-')] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Programa')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(content.program || '-')] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Periodo de Ejecución')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(`${date(content.startDate)} - ${date(content.endDate)}`)] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Estatus y Avance')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(`${content.projectStatus || '-'} (Avance registrado del ${content.progress}%)`)] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Nivel de TRL')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(`Nivel ${content.trlRating || 0}`)] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Nivel de Impacto')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(content.impactLevel || '-')] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Área del Conocimiento')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(content.lines?.join(', ') || 'No especificadas')] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('LIIADTs Asociadas')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(content.subcategories?.join(', ') || 'No especificadas')] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Grupo de investigación')] })] }),
-        new TableCell({ children: [new Paragraph({ children: [arialRun(content.team || '-')] })] }),
-      ],
-    }),
-    new TableRow({
-      children: [
-        new TableCell({ children: [new Paragraph({ children: [arialRun('Miembros del Grupo de Investigación que participan en el proyecto')] })] }),
-        new TableCell({
-          children: content.activeTeamMembers?.length && content.activeTeamMembers.length > 0
-            ? content.activeTeamMembers.map(m => new Paragraph({ children: [arialRun(`• ${m.name} (${m.type})`)] }))
-            : [new Paragraph({ children: [arialRun('-')] })],
-        }),
-      ],
-    }),
-  ];
+  const cell = (children: Paragraph[], header = false) =>
+  new TableCell({
+    children,
+    verticalAlign: header ? VerticalAlign.CENTER : undefined,
+    margins: {
+      top: 120,    // ~6pt space above content (20 twips = 1pt)
+      bottom: 120, // ~6pt space below content
+      left: 100,   // optional: keeps text from touching left border
+      right: 100,  // optional: keeps text from touching right border
+    },
+  });
+
+  const row = (label: string, value: string | Paragraph[], header = false) =>
+  new TableRow({
+    children: [
+      cell([new Paragraph({ children: [arialRun(label, { bold: header })] })], header),
+      cell(
+        typeof value === 'string'
+          ? [new Paragraph({ children: [arialRun(value, { bold: header })] })]
+          : value,
+        header,
+      ),
+    ],
+  });
+
+  const members = content.activeTeamMembers?.length
+    ? content.activeTeamMembers.map((m) => bullet(`${m.name} (${m.type})`))
+    : [new Paragraph({ children: [arialRun('-')] })];
+
+  
 
   docContent.push(
     new Table({
-      rows: tableRows,
       width: { size: 100, type: 'pct' },
+      rows: [
+        row('Campo', 'Especificación', true),
+        row('Organización', content.organization || '-'),
+        row('Programa', content.program || '-'),
+        row('Periodo de Ejecución', `${date(content.startDate)} - ${date(content.endDate)}`),
+        row('Estatus y Avance', `${content.projectStatus || '-'} (Avance registrado del ${content.progress}%)`),
+        row('Nivel de TRL', `Nivel ${content.trlRating || 0}`),
+        row('Nivel de Impacto', content.impactLevel || '-'),
+        row('Área del Conocimiento', content.lines?.join(', ') || 'No especificadas'),
+        row('LIIADTs Asociadas', content.subcategories?.join(', ') || 'No especificadas'),
+        row('Grupo de investigación', content.team || '-'),
+        row('Miembros del Grupo de Investigación que participan en el proyecto', members),
+      ],
     }),
-  );
-
-  docContent.push(new Paragraph({ children: [arialRun('')], spacing: { after: 200 } }));
-
-  // Project objective
-  docContent.push(
+    new Paragraph({ children: [arialRun('')], spacing: { after: 100 } }),
     new Paragraph({
       children: [arialRun('Objetivo del proyecto:', { bold: true })],
       spacing: { after: 100 },
     }),
-  );
-
-  docContent.push(
     new Paragraph({
       children: [arialRun(content.objective || '')],
       alignment: AlignmentType.JUSTIFIED,
       spacing: { after: 200 },
     }),
-  );
-
-  // Activities
-  docContent.push(
     new Paragraph({
       children: [arialRun('Cronograma de actividades registradas:', { bold: true })],
       spacing: { after: 100 },
     }),
+    ...activitySection('Completadas:', content.activities.filter((a) => a.status === Status.COMPLETED)),
+    ...activitySection('En Progreso:', content.activities.filter((a) => a.status === Status.PROGRESS)),
+    ...activitySection('Pendientes:', content.activities.filter((a) => a.status === Status.PENDING)),
+    new Paragraph({ children: [arialRun('')], spacing: { after: 200 } }),
   );
 
-  const completedActivities = content.activities.filter(a => a.status === Status.COMPLETED);
-  const inProgressActivities = content.activities.filter(a => a.status === Status.PROGRESS);
-  const pendingActivities = content.activities.filter(a => a.status === Status.PENDING);
-
-  if (completedActivities.length > 0) {
-    docContent.push(
-      new Paragraph({
-        children: [arialRun('Completadas:', { bold: true })],
-        spacing: { before: 100, after: 100 },
-      }),
-    );
-    completedActivities.forEach(activity => {
-      docContent.push(
-        new Paragraph({
-          children: [arialRun(`• ${activity.name} (Fecha de vencimiento: ${date(activity.dueDate)})`)],
-          spacing: { after: 50 },
-        }),
-      );
-    });
-  }
-
-  if (inProgressActivities.length > 0) {
-    docContent.push(
-      new Paragraph({
-        children: [arialRun('En Progreso:', { bold: true })],
-        spacing: { before: 100, after: 100 },
-      }),
-    );
-    inProgressActivities.forEach(activity => {
-      docContent.push(
-        new Paragraph({
-          children: [arialRun(`• ${activity.name} (Fecha de vencimiento: ${date(activity.dueDate)})`)],
-          spacing: { after: 50 },
-        }),
-      );
-    });
-  }
-
-  if (pendingActivities.length > 0) {
-    docContent.push(
-      new Paragraph({
-        children: [arialRun('Pendientes:', { bold: true })],
-        spacing: { before: 100, after: 100 },
-      }),
-    );
-    pendingActivities.forEach(activity => {
-      docContent.push(
-        new Paragraph({
-          children: [arialRun(`• ${activity.name} (Fecha de vencimiento: ${date(activity.dueDate)})`)],
-          spacing: { after: 50 },
-        }),
-      );
-    });
-  }
-
-  docContent.push(new Paragraph({ children: [arialRun('')], spacing: { after: 200 } }));
-
-  // Final paragraph - depends on recognition type
-  if (content.recognitionType === RecognitionType.RECOMENDACION) {
-    const hours = content.customHours;
+  if (isRecommendation) {
     docContent.push(
       new Paragraph({
         children: [
           arialRun('Con base en lo anterior, la recomendación de la Dirección de Posgrado, Investigación y Desarrollo Tecnológico para la División Académica de adscripción del/la maestro(a), es otorgar un total de '),
-          arialRun(`${hours}`, { bold: true }),
+          arialRun(`${content.customHours ?? 0}`, { bold: true }),
           arialRun(' horas a la semana para el desarrollo del proyecto.'),
         ],
         alignment: AlignmentType.JUSTIFIED,
@@ -287,38 +209,47 @@ export async function renderRecognitionDocx(content: RecognitionContent): Promis
       alignment: AlignmentType.JUSTIFIED,
       spacing: { after: 300 },
     }),
-  );
-
-  // Signature section
-  docContent.push(
     new Paragraph({
       children: [arialRun('ATENTAMENTE', { bold: true })],
       alignment: AlignmentType.CENTER,
       spacing: { after: 200 },
     }),
-  );
-
-  docContent.push(new Paragraph({ children: [arialRun('')], spacing: { after: 200 } }));
-  docContent.push(new Paragraph({ children: [arialRun('')], spacing: { after: 200 } }));
-
-  docContent.push(
+    new Paragraph({ children: [arialRun('')], spacing: { after: 200 } }),
+    new Paragraph({ children: [arialRun('')], spacing: { after: 200 } }),
     new Paragraph({
       children: [arialRun('Dr. Juan Manuel Peña Aguilar', { bold: true })],
       alignment: AlignmentType.CENTER,
       spacing: { after: 100 },
     }),
-  );
-
-  docContent.push(
     new Paragraph({
       children: [arialRun('Director de Posgrado, Investigación y Desarrollo Tecnológico')],
       alignment: AlignmentType.CENTER,
     }),
   );
 
+  const header = await buildLetterheadHeader();
+
   const doc = new Document({
+    numbering: {
+      config: [
+        {
+          reference: BULLETS,
+          levels: [
+            {
+              level: 0,
+              format: LevelFormat.BULLET,
+              text: '•',
+              alignment: AlignmentType.LEFT,
+              style: { paragraph: { indent: { left: 567, hanging: 283 } } },
+            },
+          ],
+        },
+      ],
+    },
     sections: [
       {
+        properties: { page: { size: PAGE, margin: MARGINS } },
+        headers: header ? { default: header } : undefined,
         children: docContent,
       },
     ],

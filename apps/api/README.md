@@ -128,6 +128,9 @@ another deployed file, set `LETTERHEAD_PATH` to an absolute path accessible to
 the API process. A missing or invalid letterhead prevents issuance; it does not
 produce an unletterheaded document.
 
+Recognition PDFs embed Arimo, an open-source Arial-compatible font, in regular
+and bold weights. The font files are installed with the API's dependencies.
+
 Project completion is the rounded percentage of completed project activities,
 or zero when there are none. For existing databases, run the following once
 with the MongoDB environment variables configured and activity writes paused:

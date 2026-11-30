@@ -45,7 +45,7 @@ type TextRun = { text: string; bold: boolean };
 function justifiedText(doc: PDFKit.PDFDocument, runs: TextRun[]) {
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
-  const font = (bold: boolean) => doc.font(bold ? 'Helvetica-Bold' : 'Helvetica');
+  const font = (bold: boolean) => doc.font(bold ? 'Arimo-Bold' : 'Arimo');
   const measure = (run: TextRun) => font(run.bold).widthOfString(run.text);
   const words: TextRun[][] = [];
   let word: TextRun[] = [];
@@ -150,13 +150,15 @@ export async function renderRecognition(content: RecognitionContent): Promise<Bu
     margins: { top: 85, bottom: 80, left: 65, right: 65 },
     autoFirstPage: true,
   });
+  doc.registerFont('Arimo', require.resolve('@expo-google-fonts/arimo/400Regular/Arimo_400Regular.ttf'));
+  doc.registerFont('Arimo-Bold', require.resolve('@expo-google-fonts/arimo/700Bold/Arimo_700Bold.ttf'));
   const chunks: Buffer[] = [];
   const rendered = new Promise<Buffer>((resolveBuffer, reject) => {
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     doc.on('end', () => resolveBuffer(Buffer.concat(chunks)));
     doc.on('error', reject);
   });
-  doc.font('Helvetica').fontSize(10);
+  doc.font('Arimo').fontSize(10);
   doc.text(`Querétaro, Qro., ${date(content.issuedAt)}`, { align: 'right' });
   doc.text(`UTEQ/DPIDT/INV/${content.folio}/${content.year}`, { align: 'right' });
   
@@ -222,20 +224,20 @@ function renderConstancia(doc: PDFKit.PDFDocument, content: RecognitionContent) 
   const subjectSuffix = ': Constancia de investigación';
   const width = doc.page.width;
   const height = doc.page.height;
-  const subjectBoldWidth = doc.font('Helvetica-Bold').widthOfString(subject);
-  const subjectWidth = subjectBoldWidth + doc.font('Helvetica').widthOfString(subjectSuffix);
+  const subjectBoldWidth = doc.font('Arimo-Bold').widthOfString(subject);
+  const subjectWidth = subjectBoldWidth + doc.font('Arimo').widthOfString(subjectSuffix);
   const subjectX = width - doc.page.margins.right - subjectWidth;
   const subjectY = doc.y;
-  doc.font('Helvetica-Bold').text(subject, subjectX, subjectY, { lineBreak: false });
-  doc.font('Helvetica').text(subjectSuffix, subjectX + subjectBoldWidth, subjectY, { lineBreak: false });
+  doc.font('Arimo-Bold').text(subject, subjectX, subjectY, { lineBreak: false });
+  doc.font('Arimo').text(subjectSuffix, subjectX + subjectBoldWidth, subjectY, { lineBreak: false });
   doc.x = doc.page.margins.left;
   doc.y = subjectY + doc.currentLineHeight(true);
   doc.moveDown(1.5);
   
-  doc.font('Helvetica-Bold').text('A QUIEN CORRESPONDA');
+  doc.font('Arimo-Bold').text('A QUIEN CORRESPONDA');
   doc.moveDown();
   
-  justifiedText(doc.font('Helvetica'), [
+  justifiedText(doc.font('Arimo'), [
     { text: 'La Dirección de Posgrado, Investigación y Desarrollo Tecnológico, por medio de la presente, hace ', bold: false },
     { text: 'constar', bold: true },
     { text: ' que el/la ', bold: false },
@@ -246,10 +248,10 @@ function renderConstancia(doc: PDFKit.PDFDocument, content: RecognitionContent) 
   ]);
   
   doc.moveDown(0.5);
-  doc.font('Helvetica-Bold').text(content.projectName, { align: 'center' });
+  doc.font('Arimo-Bold').text(content.projectName, { align: 'center' });
   doc.moveDown(0.5);
   
-  justifiedText(doc.font('Helvetica'), [
+  justifiedText(doc.font('Arimo'), [
     { text: 'A continuación, se detallan las características generales del proyecto registrado en la Plataforma: ', bold: false },
   ]);
   
@@ -257,36 +259,36 @@ function renderConstancia(doc: PDFKit.PDFDocument, content: RecognitionContent) 
   renderProjectTable(doc, content, width, height);
   
   doc.moveDown(0.5);
-  doc.font('Helvetica-Bold').fontSize(10).text('Objetivo del proyecto:');
-  doc.font('Helvetica').fontSize(10);
+  doc.font('Arimo-Bold').fontSize(10).text('Objetivo del proyecto:');
+  doc.font('Arimo').fontSize(10);
   justifiedText(doc, [{ text: content.objective, bold: false }]);
   
   doc.moveDown(0.5);
-  doc.font('Helvetica-Bold').text('Cronograma de actividades registradas:');
+  doc.font('Arimo-Bold').text('Cronograma de actividades registradas:');
   
   const completedActivities = content.activities.filter(a => a.status === Status.COMPLETED);
   const inProgressActivities = content.activities.filter(a => a.status === Status.PROGRESS);
   const pendingActivities = content.activities.filter(a => a.status === Status.PENDING);
   
   if (completedActivities.length > 0) {
-    doc.font('Helvetica-Bold').fontSize(9).text('Completadas:', { indent: 0 });
-    doc.font('Helvetica').fontSize(9);
+    doc.font('Arimo-Bold').fontSize(9).text('Completadas:', { indent: 0 });
+    doc.font('Arimo').fontSize(9);
     completedActivities.forEach(activity => {
       renderActivityWithIndentation(doc, activity);
     });
   }
   
   if (inProgressActivities.length > 0) {
-    doc.font('Helvetica-Bold').fontSize(9).text('En Progreso:', { indent: 0 });
-    doc.font('Helvetica').fontSize(9);
+    doc.font('Arimo-Bold').fontSize(9).text('En Progreso:', { indent: 0 });
+    doc.font('Arimo').fontSize(9);
     inProgressActivities.forEach(activity => {
       renderActivityWithIndentation(doc, activity);
     });
   }
   
   if (pendingActivities.length > 0) {
-    doc.font('Helvetica-Bold').fontSize(9).text('Pendientes:', { indent: 0 });
-    doc.font('Helvetica').fontSize(9);
+    doc.font('Arimo-Bold').fontSize(9).text('Pendientes:', { indent: 0 });
+    doc.font('Arimo').fontSize(9);
     pendingActivities.forEach(activity => {
       renderActivityWithIndentation(doc, activity);
     });
@@ -299,10 +301,10 @@ function renderConstancia(doc: PDFKit.PDFDocument, content: RecognitionContent) 
   ]);
   
   doc.moveDown(2);
-  doc.font('Helvetica-Bold').text('ATENTAMENTE', { align: 'center' });
+  doc.font('Arimo-Bold').text('ATENTAMENTE', { align: 'center' });
   doc.moveDown(3);
-  doc.font('Helvetica-Bold').text('Dr. Juan Manuel Peña Aguilar', { align: 'center' });
-  doc.font('Helvetica').text('Director de Posgrado, Investigación y Desarrollo Tecnológico', { align: 'center' });
+  doc.font('Arimo-Bold').text('Dr. Juan Manuel Peña Aguilar', { align: 'center' });
+  doc.font('Arimo').text('Director de Posgrado, Investigación y Desarrollo Tecnológico', { align: 'center' });
 }
 
 function renderRecomendacion(doc: PDFKit.PDFDocument, content: RecognitionContent) {
@@ -310,20 +312,20 @@ function renderRecomendacion(doc: PDFKit.PDFDocument, content: RecognitionConten
   const subjectSuffix = ': Recomendación de horas';
   const width = doc.page.width;
   const height = doc.page.height;
-  const subjectBoldWidth = doc.font('Helvetica-Bold').widthOfString(subject);
-  const subjectWidth = subjectBoldWidth + doc.font('Helvetica').widthOfString(subjectSuffix);
+  const subjectBoldWidth = doc.font('Arimo-Bold').widthOfString(subject);
+  const subjectWidth = subjectBoldWidth + doc.font('Arimo').widthOfString(subjectSuffix);
   const subjectX = width - doc.page.margins.right - subjectWidth;
   const subjectY = doc.y;
-  doc.font('Helvetica-Bold').text(subject, subjectX, subjectY, { lineBreak: false });
-  doc.font('Helvetica').text(subjectSuffix, subjectX + subjectBoldWidth, subjectY, { lineBreak: false });
+  doc.font('Arimo-Bold').text(subject, subjectX, subjectY, { lineBreak: false });
+  doc.font('Arimo').text(subjectSuffix, subjectX + subjectBoldWidth, subjectY, { lineBreak: false });
   doc.x = doc.page.margins.left;
   doc.y = subjectY + doc.currentLineHeight(true);
   doc.moveDown(1.5);
   
-  doc.font('Helvetica-Bold').text('A QUIEN CORRESPONDA');
+  doc.font('Arimo-Bold').text('A QUIEN CORRESPONDA');
   doc.moveDown();
   
-  justifiedText(doc.font('Helvetica'), [
+  justifiedText(doc.font('Arimo'), [
     { text: 'La Dirección de Posgrado, Investigación y Desarrollo Tecnológico, por medio de la presente, hace ', bold: false },
     { text: 'constar', bold: true },
     { text: ' que el/la ', bold: false },
@@ -334,10 +336,10 @@ function renderRecomendacion(doc: PDFKit.PDFDocument, content: RecognitionConten
   ]);
   
   doc.moveDown(0.5);
-  doc.font('Helvetica-Bold').text(content.projectName, { align: 'center' });
+  doc.font('Arimo-Bold').text(content.projectName, { align: 'center' });
   doc.moveDown(0.5);
   
-  justifiedText(doc.font('Helvetica'), [
+  justifiedText(doc.font('Arimo'), [
     { text: 'A continuación, se detallan las características generales del proyecto registrado en la Plataforma: ', bold: false },
   ]);
   
@@ -345,36 +347,36 @@ function renderRecomendacion(doc: PDFKit.PDFDocument, content: RecognitionConten
   renderProjectTable(doc, content, width, height);
   
   doc.moveDown(0.5);
-  doc.font('Helvetica-Bold').fontSize(10).text('Objetivo del proyecto:');
-  doc.font('Helvetica').fontSize(10);
+  doc.font('Arimo-Bold').fontSize(10).text('Objetivo del proyecto:');
+  doc.font('Arimo').fontSize(10);
   justifiedText(doc, [{ text: content.objective, bold: false }]);
   
   doc.moveDown(0.5);
-  doc.font('Helvetica-Bold').text('Cronograma de actividades registradas:');
+  doc.font('Arimo-Bold').text('Cronograma de actividades registradas:');
   
   const completedActivities = content.activities.filter(a => a.status === Status.COMPLETED);
   const inProgressActivities = content.activities.filter(a => a.status === Status.PROGRESS);
   const pendingActivities = content.activities.filter(a => a.status === Status.PENDING);
   
   if (completedActivities.length > 0) {
-    doc.font('Helvetica-Bold').fontSize(9).text('Completadas:', { indent: 0 });
-    doc.font('Helvetica').fontSize(9);
+    doc.font('Arimo-Bold').fontSize(9).text('Completadas:', { indent: 0 });
+    doc.font('Arimo').fontSize(9);
     completedActivities.forEach(activity => {
       renderActivityWithIndentation(doc, activity);
     });
   }
   
   if (inProgressActivities.length > 0) {
-    doc.font('Helvetica-Bold').fontSize(9).text('En Progreso:', { indent: 0 });
-    doc.font('Helvetica').fontSize(9);
+    doc.font('Arimo-Bold').fontSize(9).text('En Progreso:', { indent: 0 });
+    doc.font('Arimo').fontSize(9);
     inProgressActivities.forEach(activity => {
       renderActivityWithIndentation(doc, activity);
     });
   }
   
   if (pendingActivities.length > 0) {
-    doc.font('Helvetica-Bold').fontSize(9).text('Pendientes:', { indent: 0 });
-    doc.font('Helvetica').fontSize(9);
+    doc.font('Arimo-Bold').fontSize(9).text('Pendientes:', { indent: 0 });
+    doc.font('Arimo').fontSize(9);
     pendingActivities.forEach(activity => {
       renderActivityWithIndentation(doc, activity);
     });
@@ -394,10 +396,10 @@ function renderRecomendacion(doc: PDFKit.PDFDocument, content: RecognitionConten
   ]);
   
   doc.moveDown(2);
-  doc.font('Helvetica-Bold').text('ATENTAMENTE', { align: 'center' });
+  doc.font('Arimo-Bold').text('ATENTAMENTE', { align: 'center' });
   doc.moveDown(3);
-  doc.font('Helvetica-Bold').text('Dr. Juan Manuel Peña Aguilar', { align: 'center' });
-  doc.font('Helvetica').text('Director de Posgrado, Investigación y Desarrollo Tecnológico', { align: 'center' });
+  doc.font('Arimo-Bold').text('Dr. Juan Manuel Peña Aguilar', { align: 'center' });
+  doc.font('Arimo').text('Director de Posgrado, Investigación y Desarrollo Tecnológico', { align: 'center' });
 }
 
 function renderProjectTable(doc: PDFKit.PDFDocument, content: RecognitionContent, width: number, height: number) {
@@ -455,7 +457,7 @@ function renderProjectTable(doc: PDFKit.PDFDocument, content: RecognitionContent
   };
 
   rows.forEach(([label, value], rowIndex) => {
-    doc.font(rowIndex === 0 ? 'Helvetica-Bold' : 'Helvetica').fontSize(9);
+    doc.font(rowIndex === 0 ? 'Arimo-Bold' : 'Arimo').fontSize(9);
     const labels = wrap(label, labelWidth - 10);
     const values = wrap(value, tableWidth - labelWidth - 10);
     let offset = 0;
