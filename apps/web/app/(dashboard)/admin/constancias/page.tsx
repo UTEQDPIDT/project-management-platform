@@ -196,9 +196,10 @@ export default function ConstanciasPage() {
   };
   const downloadFile = async (recognition: Recognition) => {
     try {
-      const response = await api.get<Blob>(`/documents/${recognition._id}/file`, { responseType: 'blob' });
+      const response = await api.get<Blob>(`/documents/${recognition._id}/file/docx`, { responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
-      downloadBlob(url, recognitionFileName(recognition));
+      const fileName = `${recognition.recognitionType || 'constancia'}-${recognition.folio}-${recognition.year}.docx`;
+      downloadBlob(url, fileName);
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -294,8 +295,8 @@ export default function ConstanciasPage() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Acciones del documento"><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => void openPreview(recognition)}><Eye /> Ver archivo</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void downloadFile(recognition)}><Download /> Descargar archivo</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void openPreview(recognition)}><Eye /> Vista previa</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void downloadFile(recognition)}><Download /> Descargar editable</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setRefreshing(recognition)}><RefreshCw /> Actualizar documento</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => openEdit(recognition)}><Edit /> Modificar datos</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => delete_.mutate(recognition._id)} variant="destructive"><Trash2 /> Eliminar constancia</DropdownMenuItem>

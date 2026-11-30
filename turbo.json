@@ -14,7 +14,8 @@
     "GOOGLE_CLIENT_SECRET",
     "GOOGLE_CALLBACK_URL",
     "PORT",
-    "LETTERHEAD_PATH"
+    "LETTERHEAD_PATH",
+    "LETTERHEAD_DOCX_PATH"
   ],
   "tasks": {
     "build": {
