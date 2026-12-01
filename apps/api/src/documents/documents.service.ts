@@ -133,7 +133,7 @@ export class DocumentsService {
     }
 
     const activeTeamMembers = project.team
-      ? await this.getActiveTeamMembers(project.team as unknown as Types.ObjectId)
+      ? await this.getProjectTeamMembers(project)
       : [];
 
     const names = (values: { name: string }[] | undefined) => (values || []).map((v) => v.name);
@@ -217,15 +217,18 @@ export class DocumentsService {
     return renderRecognitionDocx(content);
   }
 
-  private async getActiveTeamMembers(teamId: Types.ObjectId | string): Promise<{ name: string; type: string }[]> {
-    const team = await this.teams.findById(teamId);
-    if (!team || !team.memberships) return [];
-
-    const userIds = team.memberships.map(m => m.user);
+  private async getProjectTeamMembers(project: Project): Promise<{ name: string; type: string }[]> {
+    const excluded = new Set((project.excludedTeamMemberships ?? []).map(this.id));
+    const ownerId = this.id(project.owner);
+    const memberships = (project.team?.memberships ?? []).filter((membership) =>
+      (membership.status == null || membership.status.trim().toUpperCase() === 'ACTIVE') &&
+      (this.id(membership.user) === ownerId || !excluded.has(this.id(membership._id))),
+    );
+    const userIds = memberships.map(m => m.user);
     const users = await this.users.find({ _id: { $in: userIds } }).select('givenName familyName type');
     const userMap = new Map(users.map(u => [u._id.toString(), u]));
 
-    return team.memberships
+    return memberships
       .map((m) => {
         let userId: string;
         if (typeof m.user === 'string') {

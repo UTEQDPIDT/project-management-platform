@@ -18,7 +18,7 @@ describe('DocumentsService eligibility', () => {
   const userId = '507f1f77bcf86cd799439011';
   const projectId = '507f1f77bcf86cd799439012';
   const membershipId = '507f1f77bcf86cd799439013';
-  const users = { findOne: jest.fn() };
+  const users = { findOne: jest.fn(), find: jest.fn() };
   const projects = { find: jest.fn(), findById: jest.fn() };
   const activities = { find: jest.fn() };
   const recognitions = { findById: jest.fn(), findOneAndUpdate: jest.fn() };
@@ -150,5 +150,62 @@ describe('DocumentsService eligibility', () => {
 
     await expect(service.refresh(id)).rejects.toBeInstanceOf(BadRequestException);
     expect(recognitions.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('includes only selected active team participants in the recognition', async () => {
+    const id = '507f1f77bcf86cd799439014';
+    const selectedId = new Types.ObjectId();
+    const excludedId = new Types.ObjectId();
+    const pendingId = new Types.ObjectId();
+    const ownerMembershipId = new Types.ObjectId();
+    const selectedMembershipId = new Types.ObjectId();
+    const excludedMembershipId = new Types.ObjectId();
+    const team = {
+      teamName: 'Equipo',
+      memberships: [
+        { _id: ownerMembershipId, user: new Types.ObjectId(userId), status: 'ACTIVE', role: 'OWNER' },
+        { _id: selectedMembershipId, user: selectedId, status: 'active', role: 'MEMBER' },
+        { _id: excludedMembershipId, user: excludedId, status: 'ACTIVE', role: 'MEMBER' },
+        { _id: new Types.ObjectId(), user: pendingId, status: 'PENDING', role: 'MEMBER' },
+      ],
+    };
+    const project = {
+      _id: new Types.ObjectId(projectId), owner: new Types.ObjectId(userId), team,
+      excludedTeamMemberships: [ownerMembershipId, excludedMembershipId],
+      validationStatus: ProjectValidation.FIRST_VALIDATION,
+      name: 'Proyecto', objective: 'Objetivo', status: ProjectStatus.IN_PROGRESS,
+    };
+    users.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId), givenName: 'Ana', familyName: 'López' });
+    users.find.mockReturnValue({ select: () => Promise.resolve([
+      { _id: new Types.ObjectId(userId), givenName: 'Ana', familyName: 'López', type: UserType.MAESTRO },
+      { _id: selectedId, givenName: 'Luis', familyName: 'Pérez', type: UserType.ESTUDIANTE },
+    ]) });
+    teams.findById.mockResolvedValue(team);
+    projects.findById.mockReturnValue({
+      populate: jest.fn().mockReturnValue({
+        populate: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue(project) }),
+      }),
+    });
+    activities.find.mockReturnValue({ lean: () => Promise.resolve([]) });
+    recognitions.findById.mockResolvedValue({
+      userId: new Types.ObjectId(userId), projectId: new Types.ObjectId(projectId),
+      issuedAt: new Date(), folio: '123', year: 2025, fileId: new Types.ObjectId(),
+    });
+    recognitions.findOneAndUpdate.mockResolvedValue({});
+    jest.mocked(renderRecognition).mockResolvedValue(Buffer.from('%PDF'));
+    const stream = Object.assign(new Writable({ write(_chunk, _encoding, callback) { callback(); } }), { id: new Types.ObjectId() });
+    Object.defineProperty(service, 'bucket', { value: {
+      openUploadStream: jest.fn().mockReturnValue(stream), delete: jest.fn().mockResolvedValue(undefined),
+    } });
+
+    await service.refresh(id);
+
+    expect(users.find).toHaveBeenCalledWith({ _id: { $in: [new Types.ObjectId(userId), selectedId] } });
+    expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({
+      activeTeamMembers: [
+        { name: 'Ana López', type: 'maestro' },
+        { name: 'Luis Pérez', type: 'estudiante' },
+      ],
+    }));
   });
 });

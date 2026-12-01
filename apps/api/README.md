@@ -121,6 +121,9 @@ unique per issuance year. Refreshing replaces the stored PDF using the current
 project and activity data while retaining the same teacher, project, folio, and
 issuance date. The teacher and project must still be eligible. PDFs are stored
 in the `recognitions` GridFS bucket.
+The project table lists active team members selected for that project, rather
+than every member of the team. The project owner's active membership remains
+selected even if an older exclusion record exists.
 
 Place the official single-page PDF letterhead at `apps/web/app/letterhead.pdf`
 before building either API Docker image. It is embedded on each page. To use
