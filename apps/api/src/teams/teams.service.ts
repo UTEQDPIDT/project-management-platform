@@ -10,7 +10,7 @@ import { UpdateTeamDto } from './dto/update-team.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { Team } from '../schemas/team.schema';
 import { User } from '../schemas/user.schema';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { UserRole } from '@repo/types';
 import { AccessDeniedException } from '../common/security/access-denied.exception';
 import { AccessDeniedReason } from '../common/security/access-denied-reason.enum';
@@ -24,6 +24,9 @@ export class TeamsService {
 
   private readonly minimumMembersMessage =
     'El equipo debe tener al menos 3 integrantes activos, incluido el líder.';
+
+  private readonly leaderRemovalMessage =
+    'Selecciona otro líder antes de retirar o cambiar el rol del líder actual.';
 
   private memberRemovalGuard(userId: string) {
     const activeMembers = {
@@ -163,7 +166,7 @@ export class TeamsService {
             _id: teamId,
             memberships: { $elemMatch: { user: userId, role: { $ne: 'OWNER' } } },
             ...(role === 'COLLABORATOR'
-              ? { $expr: this.memberRemovalGuard(userId) }
+              ? { $expr: this.memberRemovalGuard(userId), leader: { $ne: userId } }
               : {}),
           },
           {
@@ -174,9 +177,15 @@ export class TeamsService {
           },
         );
         if (result.matchedCount === 0) {
+          if (role === 'COLLABORATOR') {
+            const currentTeam = await this.teamModel.findById(teamId).select('leader');
+            if (this.toId(currentTeam?.leader) === userId.toLowerCase()) {
+              throw new BadRequestException(this.leaderRemovalMessage);
+            }
+          }
           throw new BadRequestException(
             existingMembership.role === 'OWNER'
-              ? 'No se puede cambiar el rol del líder del equipo.'
+              ? 'No se puede cambiar el rol del creador del equipo.'
               : this.minimumMembersMessage,
           );
         }
@@ -239,7 +248,7 @@ export class TeamsService {
     actorId: string,
     actorRole: UserRole,
   ): Promise<Team> {
-    const team = await this.teamModel.findById(teamId).select('memberships isPrivate');
+    const team = await this.teamModel.findById(teamId).select('memberships isPrivate leader');
 
     if (!team) {
       throw new NotFoundException(`Team with ID: ${teamId} not found`);
@@ -357,6 +366,7 @@ export class TeamsService {
       const teamData = {
         ...createTeamDto,
         memberships,
+        leader: userId,
       };
 
       // Remove members/collaborators from top-level dto before saving
@@ -456,7 +466,7 @@ export class TeamsService {
     try {
       const existingTeam = await this.teamModel
         .findById(id)
-        .select('memberships')
+        .select('memberships leader')
         .lean()
         .exec();
 
@@ -480,6 +490,9 @@ export class TeamsService {
       const { members = [], collaborators = [], ...teamData } = updateTeamDto;
       const memberIds = [...new Set(members.map((memberId) => memberId.toLowerCase()))];
       const collaboratorIds = [...new Set(collaborators.map((memberId) => memberId.toLowerCase()))];
+      if (collaboratorIds.includes(this.toId(existingTeam.leader) ?? '')) {
+        throw new BadRequestException(this.leaderRemovalMessage);
+      }
       const memberships: Array<Record<string, unknown>> = existingTeam.memberships.map(
         (membership) => ({ ...membership }),
       );
@@ -503,7 +516,7 @@ export class TeamsService {
           const membership = memberships.find((entry) => this.toId(entry.user) === memberId);
           if (membership) {
             if (membership.role === 'OWNER') {
-              throw new BadRequestException('No se puede cambiar el rol del líder del equipo.');
+              throw new BadRequestException('No se puede cambiar el rol del creador del equipo.');
             }
             membership.role = role;
             membership.status = 'ACTIVE';
@@ -530,6 +543,7 @@ export class TeamsService {
       const updatedTeam = await this.teamModel.findOneAndUpdate(
         {
           _id: id,
+          leader: existingTeam.leader ?? null,
           $expr: { $eq: ['$memberships', { $literal: existingTeam.memberships }] },
         },
         { $set: { ...teamData, memberships } },
@@ -557,6 +571,34 @@ export class TeamsService {
     await this.upsertMemberships(teamId, userIds, 'COLLABORATOR');
 
     return { id: teamId, message: 'Collaborators added successfully' };
+  }
+
+  async updateLeader(teamId: string, userId: string, actorId: string, actorRole: UserRole) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new BadRequestException('Identificador de usuario inválido.');
+    }
+    await this.ensureCanManageTeam(teamId, actorId, actorRole);
+    const result = await this.teamModel.updateOne(
+      {
+        _id: teamId,
+        memberships: {
+          $elemMatch: {
+            user: userId,
+            role: { $in: ['OWNER', 'MEMBER'] },
+            $or: [
+              { status: { $regex: /^\s*active\s*$/i } },
+              { status: { $exists: false } },
+              { status: null },
+            ],
+          },
+        },
+      },
+      { $set: { leader: userId } },
+    );
+    if (result.matchedCount === 0) {
+      throw new BadRequestException('El líder debe ser un integrante activo del equipo.');
+    }
+    return { id: teamId, leader: userId };
   }
 
   async addCollaboratorsAsActor(
@@ -674,6 +716,7 @@ export class TeamsService {
 
     const result = await this.teamModel.updateOne({
       _id: teamId,
+      leader: { $ne: userId },
       $expr: this.memberRemovalGuard(userId),
     }, {
       $pull: {
@@ -684,6 +727,10 @@ export class TeamsService {
       },
     });
     if (result.matchedCount === 0) {
+      const currentTeam = await this.teamModel.findById(teamId).select('leader');
+      if (this.toId(currentTeam?.leader) === userId.toLowerCase()) {
+        throw new BadRequestException(this.leaderRemovalMessage);
+      }
       throw new BadRequestException(this.minimumMembersMessage);
     }
 

@@ -14,6 +14,7 @@ import {
 import { TeamsService } from './teams.service';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { UpdateTeamDto } from './dto/update-team.dto';
+import { UpdateTeamLeaderDto } from './dto/update-team-leader.dto';
 import {
   ApiCreatedResponse,
   ApiNotFoundResponse,
@@ -160,6 +161,16 @@ export class TeamsController {
       req.user.id,
       req.user.role,
     );
+  }
+
+  @ApiOkResponse({ description: 'Líder del equipo actualizado correctamente.' })
+  @Patch(':id/leader')
+  updateLeader(
+    @Param('id') id: string,
+    @Body() dto: UpdateTeamLeaderDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.teamsService.updateLeader(id, dto.userId, req.user.id, req.user.role);
   }
 
   @ApiOkResponse({

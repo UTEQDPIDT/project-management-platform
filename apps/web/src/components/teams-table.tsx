@@ -42,14 +42,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from './ui/dialog';
-import { copyValue } from '@/lib/utils';
+import { copyValue, getTeamLeaderMembership } from '@/lib/utils';
 import CopyButton from './ui/copy';
 import { useDivisions } from '@/hooks/catalogs';
 import { getTeamGradeBadge, getVisibilityBadge } from '@/lib/badge-mappings';
-
-const getTeamLeaderMembership = (team: ITeam) => {
-  return team.memberships.find((membership) => membership.role === TeamMembershipRole.OWNER);
-};
 
 const TeamsActions = ({ team }: { team: ITeam }) => {
   const deleteTeam = useDeleteTeam();

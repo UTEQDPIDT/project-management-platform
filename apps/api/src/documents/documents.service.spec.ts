@@ -208,4 +208,52 @@ describe('DocumentsService eligibility', () => {
       ],
     }));
   });
+
+  it.each([
+    { leader: undefined, recipient: 'owner', expected: 'Líder de Grupo de Investigación', hours: 6 },
+    { leader: 'member', recipient: 'owner', expected: 'Miembro de Grupo de Investigación', hours: 3 },
+    { leader: 'member', recipient: 'member', expected: 'Líder de Grupo de Investigación', hours: 6 },
+  ])('uses the designated team leader in recognitions: $recipient, $leader', async ({ leader, recipient, expected, hours }) => {
+    const ownerId = new Types.ObjectId(userId);
+    const memberId = new Types.ObjectId();
+    const recipientId = recipient === 'owner' ? ownerId : memberId;
+    const team = {
+      teamName: 'Equipo',
+      leader: leader === 'member' ? memberId : undefined,
+      memberships: [
+        { _id: new Types.ObjectId(), user: ownerId, status: 'ACTIVE', role: 'OWNER' },
+        { _id: new Types.ObjectId(), user: memberId, status: 'ACTIVE', role: 'MEMBER' },
+      ],
+    };
+    users.findOne.mockResolvedValue({ _id: recipientId, givenName: 'Ana', familyName: 'López' });
+    users.find.mockReturnValue({ select: () => Promise.resolve([
+      { _id: recipientId, givenName: 'Ana', familyName: 'López', type: UserType.MAESTRO },
+    ]) });
+    teams.findById.mockResolvedValue(team);
+    projects.findById.mockReturnValue({
+      populate: jest.fn().mockReturnValue({
+        populate: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue({
+          _id: new Types.ObjectId(projectId), owner: ownerId, team,
+          validationStatus: ProjectValidation.FIRST_VALIDATION,
+          name: 'Proyecto', objective: 'Objetivo', status: ProjectStatus.IN_PROGRESS,
+        }) }),
+      }),
+    });
+    activities.find.mockReturnValue({ lean: () => Promise.resolve([]) });
+    recognitions.findById.mockResolvedValue({
+      userId: recipientId, projectId: new Types.ObjectId(projectId),
+      issuedAt: new Date(), folio: '123', year: 2025, fileId: new Types.ObjectId(),
+    });
+    recognitions.findOneAndUpdate.mockResolvedValue({});
+    jest.mocked(renderRecognition).mockResolvedValue(Buffer.from('%PDF'));
+    const stream = Object.assign(new Writable({ write(_chunk, _encoding, callback) { callback(); } }), { id: new Types.ObjectId() });
+    Object.defineProperty(service, 'bucket', { value: {
+      openUploadStream: jest.fn().mockReturnValue(stream), delete: jest.fn().mockResolvedValue(undefined),
+    } });
+
+    await service.refresh('507f1f77bcf86cd799439014');
+    expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({
+      userTeamMembership: expected, customHours: hours,
+    }));
+  });
 });

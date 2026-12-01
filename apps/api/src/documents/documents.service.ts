@@ -125,10 +125,13 @@ export class DocumentsService {
         (m) => m.user?.toString() === userId || (m.user as any)?._id?.toString() === userId,
       );
       if (teamMember) {
-        userTeamMembership = teamMember.role === 'OWNER'
+        const leaderId = this.id(team?.leader) ??
+          this.id(team?.memberships?.find((m) => m.role === 'OWNER')?.user);
+        const isLeader = leaderId === userId;
+        userTeamMembership = isLeader
           ? 'Líder de Grupo de Investigación'
           : 'Miembro de Grupo de Investigación';
-        defaultHours = teamMember.role === 'OWNER' ? 6 : 3;
+        defaultHours = isLeader ? 6 : 3;
       }
     }
 

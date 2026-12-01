@@ -30,6 +30,7 @@ export interface ITeam {
   division?: SeedCategory;
   grade: TeamsGrade;
   memberships: ITeamMembership[];
+  leader?: string;
   isPrivate: boolean;
   createdAt: Date;
   updatedAt: Date;

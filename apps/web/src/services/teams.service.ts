@@ -66,6 +66,11 @@ const removeMember = async (teamId: string, userId: string) => {
   return data;
 };
 
+const updateTeamLeader = async (teamId: string, userId: string) => {
+  const { data } = await api.patch(`/teams/${teamId}/leader`, { userId });
+  return data;
+};
+
 const addCollaborators = async (teamId: string, collaborators: string[]) => {
   const { data } = await api.post(`/teams/${teamId}/collaborators`, {
     userIds: collaborators,
@@ -104,6 +109,7 @@ export {
   deleteTeam,
   addMembers,
   removeMember,
+  updateTeamLeader,
   addCollaborators,
   removeCollaborator,
   sendJoinRequest,

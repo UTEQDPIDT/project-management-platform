@@ -112,6 +112,15 @@ the selected period. These are current membership counts, not historical
 snapshots. Legacy memberships with a missing status or a case-insensitive
 `ACTIVE` status are treated as active, matching project access rules.
 
+### Team leadership
+
+The team creator is the default leader, including for existing teams without a
+stored assignment. The creator or an administrator can use
+`PATCH /teams/:id/leader` with `{ "userId": "..." }` to designate an active
+team owner or member. This designation does not transfer ownership or team
+management permissions. Select another leader before removing the current
+leader or changing their role to collaborator.
+
 ### Constancias de investigación
 
 Administrators issue and refresh constancias from **Constancias**. Only teachers
@@ -124,6 +133,9 @@ in the `recognitions` GridFS bucket.
 The project table lists active team members selected for that project, rather
 than every member of the team. The project owner's active membership remains
 selected even if an older exclusion record exists.
+The team role and default recommended hours use the designated team leader.
+Changing a leader does not alter an already stored PDF until it is refreshed;
+the editable DOCX is generated from current data when downloaded.
 
 Place the official single-page PDF letterhead at `apps/web/app/letterhead.pdf`
 before building either API Docker image. It is embedded on each page. To use

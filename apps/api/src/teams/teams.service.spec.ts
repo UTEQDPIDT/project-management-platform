@@ -24,12 +24,14 @@ describe('TeamsService', () => {
     find: jest.fn().mockReturnValue(findQueryMock),
     exists: jest.fn(),
     create: jest.fn(),
+    updateOne: jest.fn(),
   };
 
   const userModelMock = { countDocuments: jest.fn() };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    teamModelMock.findById.mockReturnValue(findByIdQueryMock);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -81,12 +83,49 @@ describe('TeamsService', () => {
       teamName: 'Team', members: ['member-1', 'member-2'],
     }, 'owner')).resolves.toEqual(expect.objectContaining({ id: 'team-1' }));
     expect(teamModelMock.create).toHaveBeenCalledWith(expect.objectContaining({
+      leader: 'owner',
       memberships: [
         { user: 'owner', role: 'OWNER', status: 'ACTIVE' },
         { user: 'member-1', role: 'MEMBER', status: 'ACTIVE' },
         { user: 'member-2', role: 'MEMBER', status: 'ACTIVE' },
       ],
     }));
+  });
+
+  it('only lets the owner or an administrator assign an active member as leader', async () => {
+    const owner = '507f1f77bcf86cd799439011';
+    const member = '507f1f77bcf86cd799439012';
+    const team = { memberships: [{ user: owner, role: 'OWNER', status: 'ACTIVE' }] };
+    teamModelMock.findById.mockReturnValue({ select: jest.fn().mockResolvedValue(team) });
+    teamModelMock.updateOne.mockResolvedValue({ matchedCount: 1 });
+
+    await expect(service.updateLeader('team-1', member, owner, UserRole.USER))
+      .resolves.toEqual({ id: 'team-1', leader: member });
+    expect(teamModelMock.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memberships: expect.objectContaining({
+          $elemMatch: expect.objectContaining({ user: member, role: { $in: ['OWNER', 'MEMBER'] } }),
+        }),
+      }),
+      { $set: { leader: member } },
+    );
+    await expect(service.updateLeader('team-1', member, member, UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.updateLeader('team-1', member, member, UserRole.ADMIN))
+      .resolves.toEqual({ id: 'team-1', leader: member });
+  });
+
+  it('rejects invalid or ineligible leader assignments', async () => {
+    const owner = '507f1f77bcf86cd799439011';
+    const member = '507f1f77bcf86cd799439012';
+    teamModelMock.findById.mockReturnValue({ select: jest.fn().mockResolvedValue({
+      memberships: [{ user: owner, role: 'OWNER', status: 'ACTIVE' }],
+    }) });
+    teamModelMock.updateOne.mockResolvedValue({ matchedCount: 0 });
+    await expect(service.updateLeader('team-1', 'invalid', owner, UserRole.USER))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateLeader('team-1', member, owner, UserRole.USER))
+      .rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('lists public and private teams for an admin without a visibility filter', async () => {
