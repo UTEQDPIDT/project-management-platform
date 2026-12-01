@@ -20,8 +20,7 @@ import { useProjectsByTeam } from '@/hooks/projects';
 import { useStandaloneProductsByTeam } from '@/hooks/standalone-products';
 import { StandaloneProductsBoard } from '@/components/standalone-products-board';
 import { useTeam } from '@/hooks/team';
-import { getBaseUrlBasedOnRole } from '@/lib/utils';
-import { ITeamMembership, TeamMembershipRole, UserRole } from '@repo/types';
+import { canManageTeam, getBaseUrlBasedOnRole } from '@/lib/utils';
 import { useUserProfile } from 'context/profile-provider';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -40,9 +39,7 @@ const TeamPage = () => {
     isError: standaloneProductsError,
   } = useStandaloneProductsByTeam(teamId);
 
-  const ownerId = team?.memberships.filter(
-    (m: ITeamMembership) => m.role === TeamMembershipRole.OWNER,
-  )[0]?.user._id;
+  const canManage = team ? canManageTeam(team, user._id, user.role) : false;
 
   return (
     <div className="w-full h-full">
@@ -69,13 +66,13 @@ const TeamPage = () => {
               </Breadcrumb>
             </HeaderHeading>
 
-            {(user._id === ownerId || user.role === UserRole.ADMIN) && (
+            {canManage && (
               <HeaderAction className="w-full sm:w-auto mt-4 sm:mt-0 flex flex-wrap sm:flex-nowrap items-center gap-2 justify-end">
                 <TeamNotifications team={team} />
                 <TeamMenu
                   teamId={teamId}
                   name={team.teamName}
-                  isOwner={user._id === ownerId}
+                  canManage={canManage}
                 />
               </HeaderAction>
             )}

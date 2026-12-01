@@ -4,7 +4,6 @@ import {
   ITeamMembership,
   TeamMembershipRole,
   TeamMembershipStatus,
-  UserRole,
 } from '@repo/types';
 import { ArrowUpRight, Ellipsis, UserCheck, UserMinus, Users } from 'lucide-react';
 import Link from 'next/link';
@@ -19,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { useUserProfile } from 'context/profile-provider';
-import { getBaseUrlBasedOnRole, getTeamLeaderMembership } from '@/lib/utils';
+import { canManageTeam, getBaseUrlBasedOnRole, getTeamLeaderMembership } from '@/lib/utils';
 import { useMemo } from 'react';
 import { toast } from 'sonner';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -59,11 +58,8 @@ export function CardMembers({
   const { user } = useUserProfile();
   const baseUrl = getBaseUrlBasedOnRole(user.role);
 
-  const owner = team.memberships.find(
-    (m: ITeamMembership) => m.role === TeamMembershipRole.OWNER,
-  );
   const leader = getTeamLeaderMembership(team);
-  const canManage = user.role === UserRole.ADMIN || user._id === owner?.user?._id;
+  const canManage = canManageTeam(team, user._id, user.role);
 
   const members = useMemo(() => {
     return team.memberships.filter(

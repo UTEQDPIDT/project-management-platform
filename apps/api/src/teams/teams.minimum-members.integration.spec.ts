@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { UserRole } from '@repo/types';
 import { Connection, createConnection, Model, Types } from 'mongoose';
 import { Team, TeamSchema } from '../schemas/team.schema';
@@ -186,7 +186,7 @@ describeWithMongo('team minimum membership (MongoDB)', () => {
       .toBe(false);
   });
 
-  it('assigns only active members and keeps ownership permissions unchanged', async () => {
+  it('assigns only active members and allows the current leader to reassign leadership', async () => {
     const id = await makeTeam([
       { user: member3, role: 'MEMBER', status: 'PENDING' },
       { user: collaborator, role: 'COLLABORATOR', status: 'ACTIVE' },
@@ -197,19 +197,60 @@ describeWithMongo('team minimum membership (MongoDB)', () => {
       .rejects.toBeInstanceOf(BadRequestException);
     await service.updateLeader(id, member1.toString(), owner.toString(), UserRole.USER);
     expect((await teams.findById(id))!.leader?.toString()).toBe(member1.toString());
-    await expect(service.updateLeader(id, member2.toString(), member1.toString(), UserRole.USER))
-      .rejects.toThrow();
+    await service.updateLeader(id, member2.toString(), member1.toString(), UserRole.USER);
+    await expect(service.updateLeader(id, member1.toString(), member1.toString(), UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
     await service.updateLeader(id, owner.toString(), owner.toString(), UserRole.USER);
     expect((await teams.findById(id))!.leader?.toString()).toBe(owner.toString());
   });
 
+  it('grants management to the current leader and revokes it after reassignment', async () => {
+    const pending = new Types.ObjectId();
+    const id = await makeTeam([
+      { user: member3, role: 'MEMBER', status: 'PENDING' },
+      { user: pending, role: 'MEMBER', status: 'PENDING' },
+      { user: collaborator, role: 'COLLABORATOR', status: 'ACTIVE' },
+    ]);
+    const currentLeader = member1.toString();
+    await service.updateLeader(id, currentLeader, owner.toString(), UserRole.USER);
+    await service.updateTeam(id, { summary: 'Leader edit' }, currentLeader, UserRole.USER);
+    await service.acceptRequest(id, member3.toString(), currentLeader, UserRole.USER);
+    expect((await teams.findById(id))!.memberships.find((m) => m.user.toString() === member3.toString())?.status)
+      .toBe('ACTIVE');
+    await service.rejectRequest(id, pending.toString(), currentLeader, UserRole.USER);
+    await service.addMembersAsActor(id, [collaborator.toString()], currentLeader, UserRole.USER);
+    expect((await teams.findById(id))!.memberships.find((m) => m.user.toString() === collaborator.toString())?.role)
+      .toBe('MEMBER');
+    expect((await teams.findById(id))!.memberships.find((m) => m.user.toString() === currentLeader)?.role)
+      .toBe('MEMBER');
+    await service.removeMember(id, collaborator.toString(), currentLeader, UserRole.USER);
+    await service.updateLeader(id, member2.toString(), currentLeader, UserRole.USER);
+
+    await expect(service.updateTeam(id, { summary: 'Former leader' }, currentLeader, UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.addMembersAsActor(id, [collaborator.toString()], currentLeader, UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.acceptRequest(id, pending.toString(), currentLeader, UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.removeMember(id, member3.toString(), currentLeader, UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.deleteTeam(id, currentLeader, UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await service.updateTeam(id, { summary: 'Creator edit' }, owner.toString(), UserRole.USER);
+    await service.deleteTeam(id, member2.toString(), UserRole.USER);
+    expect(await teams.findById(id)).toBeNull();
+  });
+
   it('accepts legacy active membership statuses when assigning a leader', async () => {
     const id = await makeTeam();
+    await teams.updateOne({ _id: id }, { $set: { isPrivate: true } });
     await teams.collection.updateOne(
       { _id: new Types.ObjectId(id), 'memberships.user': member1 },
       { $set: { 'memberships.$.status': ' active ' } },
     );
     await service.updateLeader(id, member1.toString(), owner.toString(), UserRole.USER);
+    await expect(service.findOne(id, member1.toString(), UserRole.USER)).resolves.toBeDefined();
+    expect((await service.findByUser(member1.toString())).some((team) => team.id === id)).toBe(true);
     await teams.collection.updateOne(
       { _id: new Types.ObjectId(id), 'memberships.user': member2 },
       { $unset: { 'memberships.$.status': '' } },

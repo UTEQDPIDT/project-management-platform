@@ -92,7 +92,7 @@ describe('TeamsService', () => {
     }));
   });
 
-  it('only lets the owner or an administrator assign an active member as leader', async () => {
+  it('lets the creator, current leader or an administrator assign an active member as leader', async () => {
     const owner = '507f1f77bcf86cd799439011';
     const member = '507f1f77bcf86cd799439012';
     const team = { memberships: [{ user: owner, role: 'OWNER', status: 'ACTIVE' }] };
@@ -113,6 +113,28 @@ describe('TeamsService', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.updateLeader('team-1', member, member, UserRole.ADMIN))
       .resolves.toEqual({ id: 'team-1', leader: member });
+  });
+
+  it('rejects a leader reassignment when the actor loses leadership before the write', async () => {
+    const owner = '507f1f77bcf86cd799439011';
+    const leader = '507f1f77bcf86cd799439012';
+    const replacement = '507f1f77bcf86cd799439013';
+    const memberships = [
+      { user: owner, role: 'OWNER', status: 'ACTIVE' },
+      { user: leader, role: 'MEMBER', status: 'ACTIVE' },
+    ];
+    const select = jest.fn()
+      .mockResolvedValueOnce({ memberships, leader })
+      .mockResolvedValueOnce({ memberships, leader: replacement });
+    teamModelMock.findById.mockReturnValue({ select });
+    teamModelMock.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+    await expect(service.updateLeader('team-1', replacement, leader, UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(teamModelMock.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ $or: expect.arrayContaining([expect.objectContaining({ leader })]) }),
+      { $set: { leader: replacement } },
+    );
   });
 
   it('rejects invalid or ineligible leader assignments', async () => {
@@ -155,8 +177,9 @@ describe('TeamsService', () => {
               user: 'user-1',
               $or: [
                 { status: 'ACTIVE' },
-                { status: { $regex: /^active$/i } },
+                { status: { $regex: /^\s*active\s*$/i } },
                 { status: { $exists: false } },
+                { status: null },
               ],
             },
           },

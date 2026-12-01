@@ -115,10 +115,11 @@ snapshots. Legacy memberships with a missing status or a case-insensitive
 ### Team leadership
 
 The team creator is the default leader, including for existing teams without a
-stored assignment. The creator or an administrator can use
+stored assignment. The creator, current leader or an administrator can use
 `PATCH /teams/:id/leader` with `{ "userId": "..." }` to designate an active
-team owner or member. This designation does not transfer ownership or team
-management permissions. Select another leader before removing the current
+team owner or member. The creator and current leader both have team management
+permissions, including reassignment and deletion; former leaders lose those
+permissions. Select another leader before removing the current
 leader or changing their role to collaborator.
 
 ### Constancias de investigación
