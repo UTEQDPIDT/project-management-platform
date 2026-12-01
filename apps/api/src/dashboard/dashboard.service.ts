@@ -252,13 +252,10 @@ export class DashboardService {
                             $cond: [
                                 { $ifNull: ['$teamDoc._id', false] },
                                 '$memberUserIds',
-                                {
-                                    $cond: [
-                                        { $ifNull: ['$owner', false] },
-                                        ['$owner'],
-                                        [],
-                                    ],
-                                },
+                                { $setUnion: [
+                                    { $ifNull: ['$individualParticipants', []] },
+                                    { $cond: [{ $ifNull: ['$owner', false] }, ['$owner'], []] },
+                                ] },
                             ],
                         },
                     },

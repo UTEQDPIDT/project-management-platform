@@ -79,6 +79,23 @@ describe('ActivitiesService', () => {
     expect(projectsServiceMock.recomputeProjectStatus).toHaveBeenCalledWith('p1');
   });
 
+  it('allows an individual participant to create a project activity', async () => {
+    const saved = jest.fn().mockResolvedValue(undefined);
+    activityModelMock.mockImplementation(() => ({
+      entityId: 'p1', entityType: EntityType.PROJECT, save: saved,
+    }));
+    projectModelMock.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        populate: jest.fn().mockResolvedValue({ owner: 'owner', individualParticipants: ['member'] }),
+      }),
+    });
+    await service.create(
+      { name: 'Actividad', entityId: 'p1', entityType: EntityType.PROJECT },
+      'member', UserRole.USER,
+    );
+    expect(saved).toHaveBeenCalled();
+  });
+
   it('denies an excluded member access even when they created the activity', async () => {
     activityModelMock.findById.mockReturnValue({
       exec: jest.fn().mockResolvedValue({

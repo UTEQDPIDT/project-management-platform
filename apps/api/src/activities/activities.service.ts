@@ -169,7 +169,7 @@ export class ActivitiesService {
   ) {
     const project = await this.projectModel
       .findById(projectId)
-      .select('owner team excludedTeamMemberships status validationStatus')
+      .select('owner team excludedTeamMemberships individualParticipants status validationStatus')
       .populate({ path: 'team', select: 'memberships' });
 
     if (!project) {
@@ -208,7 +208,7 @@ export class ActivitiesService {
     if (activity.entityType === EntityType.PROJECT) {
       const project = await this.projectModel
         .findById(activity.entityId)
-        .select('owner team excludedTeamMemberships')
+        .select('owner team excludedTeamMemberships individualParticipants')
         .populate({ path: 'team', select: 'memberships' });
 
       if (!project) {

@@ -52,7 +52,7 @@ export class DocumentsService {
     if (!user) throw new NotFoundException('Docente no encontrado.');
     const projects = await this.projects
       .find({ validationStatus: { $ne: ProjectValidation.UNDER_REVIEW } })
-      .select('name owner team excludedTeamMemberships validationStatus')
+      .select('name owner team excludedTeamMemberships individualParticipants validationStatus')
       .populate({ path: 'team', select: 'memberships' });
     return projects
       .filter((project) =>
@@ -119,6 +119,10 @@ export class DocumentsService {
 
     let userTeamMembership = 'Líder de Proyecto';
     let defaultHours = 6;
+    if (!project.team && this.id(project.owner) !== userId) {
+      userTeamMembership = 'Miembro desarrollador de proyecto';
+      defaultHours = 3;
+    }
     if (project.team) {
       const team = await this.teams.findById(project.team);
       const teamMember = team?.memberships?.find(
@@ -135,9 +139,7 @@ export class DocumentsService {
       }
     }
 
-    const activeTeamMembers = project.team
-      ? await this.getProjectTeamMembers(project)
-      : [];
+    const activeTeamMembers = await this.getProjectParticipants(project);
 
     const names = (values: { name: string }[] | undefined) => (values || []).map((v) => v.name);
     const statusLabels: Record<ProjectStatus, string> = {
@@ -220,36 +222,27 @@ export class DocumentsService {
     return renderRecognitionDocx(content);
   }
 
-  private async getProjectTeamMembers(project: Project): Promise<{ name: string; type: string }[]> {
+  private async getProjectParticipants(project: Project): Promise<{ name: string; type: string }[]> {
     const excluded = new Set((project.excludedTeamMemberships ?? []).map(this.id));
     const ownerId = this.id(project.owner);
     const memberships = (project.team?.memberships ?? []).filter((membership) =>
       (membership.status == null || membership.status.trim().toUpperCase() === 'ACTIVE') &&
       (this.id(membership.user) === ownerId || !excluded.has(this.id(membership._id))),
     );
-    const userIds = memberships.map(m => m.user);
+    const userIds = project.team
+      ? memberships.map(m => m.user)
+      : [project.owner, ...(project.individualParticipants ?? [])];
     const users = await this.users.find({ _id: { $in: userIds } }).select('givenName familyName type');
     const userMap = new Map(users.map(u => [u._id.toString(), u]));
-
-    return memberships
-      .map((m) => {
-        let userId: string;
-        if (typeof m.user === 'string') {
-          userId = m.user;
-        } else if (typeof m.user === 'object' && m.user && '_id' in m.user) {
-          userId = (m.user as any)._id?.toString() || '';
-        } else {
-          userId = m.user.toString();
-        }
-        const user = userMap.get(userId);
-        return {
-          name: user?.givenName && user?.familyName
-            ? `${user.givenName} ${user.familyName}`
-            : 'Usuario desconocido',
-          type: user?.type === UserType.MAESTRO ? 'maestro' : 'estudiante',
-        };
-      })
-      .filter((m) => m.name !== 'Usuario desconocido');
+    return [...new Set(userIds.map(this.id).filter((id): id is string => id !== null))]
+      .flatMap((id) => {
+        const user = userMap.get(id);
+        if (!user?.givenName || !user.familyName) return [];
+        return [{
+          name: `${user.givenName} ${user.familyName}`,
+          type: typeof user.type === 'string' ? user.type.toLowerCase() : 'tipo no especificado',
+        }];
+      });
   }
 
   private async upload(pdf: Buffer): Promise<Types.ObjectId> {

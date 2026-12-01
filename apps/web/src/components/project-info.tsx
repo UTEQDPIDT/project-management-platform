@@ -558,7 +558,7 @@ export function ProjectInfo({ project, progress }: ProjectInfoProps) {
         </div>
       </div>
 
-      {team && (isOwner || user.role === UserRole.ADMIN) && (
+      {(isOwner || user.role === UserRole.ADMIN) && (
         <div className={rowClass}>
           <span className={labelClass}>
             <Users size={14} /> Participantes

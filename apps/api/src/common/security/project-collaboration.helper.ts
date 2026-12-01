@@ -14,6 +14,7 @@ type ProjectCollaborationLike = {
   owner?: unknown;
   team?: TeamLike | null;
   excludedTeamMemberships?: unknown[];
+  individualParticipants?: unknown[];
 };
 
 type ToId = (value: unknown) => string | null;
@@ -31,6 +32,10 @@ export function hasProjectCollaborationAccess(
   const ownerId = toId(project.owner);
 
   if (ownerId === actorId) {
+    return true;
+  }
+
+  if (!project.team && (project.individualParticipants ?? []).some((user) => toId(user) === actorId)) {
     return true;
   }
 

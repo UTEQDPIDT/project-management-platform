@@ -20,8 +20,8 @@ const createProject = async (projectData: ProjectCleanedData) => {
   return data;
 };
 
-const getAllProjects = async () => {
-  const { data } = await api.get('/projects');
+const getAllProjects = async (): Promise<IProject[]> => {
+  const { data } = await api.get<IProject[]>('/projects');
   return data;
 };
 
@@ -51,6 +51,10 @@ const updateProjectMember = async (
   selected: boolean,
 ) => {
   await api.patch(`/projects/${projectId}/members`, { membershipId, selected });
+};
+
+const updateIndividualParticipant = async (projectId: string, userId: string, selected: boolean) => {
+  await api.patch(`/projects/${projectId}/individual-participants`, { userId, selected });
 };
 
 const deleteProject = async (id: string) => {
@@ -141,6 +145,7 @@ export {
   getProjectByTeam,
   updateProject,
   updateProjectMember,
+  updateIndividualParticipant,
   deleteProject,
   getProjectsDashboard,
   applyFirstValidation,

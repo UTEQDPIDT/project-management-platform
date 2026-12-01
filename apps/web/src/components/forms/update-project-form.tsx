@@ -929,6 +929,11 @@ export function UpdateProjectForm({ project }: UpdateProjectFormProps) {
                       <FieldDescription>
                         El equipo que trabajará en el proyecto.
                       </FieldDescription>
+                      {!project.team && (project.individualParticipants?.length ?? 0) > 0 && (
+                        <FieldDescription>
+                          Retira los participantes individuales desde el proyecto antes de vincular un equipo.
+                        </FieldDescription>
+                      )}
                     </FieldContent>
                     <Select {...field} onValueChange={onChange}>
                       <SelectTrigger

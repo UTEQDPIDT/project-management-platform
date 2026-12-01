@@ -96,6 +96,11 @@ default. Excluded members cannot access the project or its activities, products,
 and project-backed files through the project resource endpoints; the project
 owner and administrators retain access. Products separately registered with an
 event remain subject to that event's visibility rules.
+Without a linked team, the creator or an administrator can use
+`PATCH /projects/:id/individual-participants` with `{ "userId": "...",
+"selected": true }` to add or remove a registered user. The creator remains a
+participant, and individually added participants have project collaboration
+access. Remove individual participants before linking or changing a team.
 The selection cannot be changed after final validation or closure. Changing the
 project's team clears the old team's exclusions.
 When changing selections, at least one active team membership must remain
@@ -106,7 +111,8 @@ selected and cannot be unchecked, including on older projects where it was
 previously excluded. This also applies to the dashboard's participant counts.
 
 The project dashboard counts selected active members by user type once per
-qualifying project. For a project without a team, it counts the owner instead.
+qualifying project. For a project without a team, it counts the owner and
+individually added participants.
 Projects must be visible, first- or finally validated, and have a start date in
 the selected period. These are current membership counts, not historical
 snapshots. Legacy memberships with a missing status or a case-insensitive

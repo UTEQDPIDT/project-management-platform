@@ -266,7 +266,7 @@ export class FilesService {
 
     const project = await this.projectModel
       .findById(parentProjectId)
-      .select('owner team excludedTeamMemberships')
+      .select('owner team excludedTeamMemberships individualParticipants')
       .populate({ path: 'team', select: 'memberships' });
 
     if (!project) {

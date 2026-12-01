@@ -22,6 +22,7 @@ export interface IProject {
   owner: IUser;
   team?: ITeam;
   excludedTeamMemberships?: string[];
+  individualParticipants?: IUser[];
   program?: SeedCategory;
   isFunded?: boolean;
   relatedProjects?: IProject[];

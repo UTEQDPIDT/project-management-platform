@@ -51,6 +51,7 @@ describe('ProjectsService', () => {
 
   const userModelMock = {
     findById: jest.fn(),
+    exists: jest.fn(),
   };
 
   const teamModelMock = {
@@ -97,6 +98,50 @@ describe('ProjectsService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  it.each([true, false])('updates individual participants for a project without a team: %s', async (selected) => {
+    const userId = '507f1f77bcf86cd799439011';
+    projectModelMock.findById.mockResolvedValue({
+      owner: 'owner-1', status: ProjectStatus.PENDING,
+    });
+    userModelMock.exists.mockResolvedValue(true);
+    await service.updateIndividualParticipant('project-1', { userId, selected }, 'owner-1', UserRole.USER);
+    expect(projectModelMock.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ team: null, owner: 'owner-1', status: { $ne: ProjectStatus.CLOSED } }),
+      selected
+        ? { $addToSet: { individualParticipants: new Types.ObjectId(userId) } }
+        : { $pull: { individualParticipants: new Types.ObjectId(userId) } },
+      { new: true },
+    );
+  });
+
+  it('rejects unauthorized, closed, missing-user, and team-linked individual changes', async () => {
+    const userId = '507f1f77bcf86cd799439011';
+    projectModelMock.findById.mockResolvedValue({ owner: 'owner-1', status: ProjectStatus.PENDING });
+    await expect(service.updateIndividualParticipant('p', { userId, selected: true }, 'other', UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    userModelMock.exists.mockResolvedValue(false);
+    await expect(service.updateIndividualParticipant('p', { userId, selected: true }, 'owner-1', UserRole.USER))
+      .rejects.toBeInstanceOf(BadRequestException);
+    projectModelMock.findById.mockResolvedValue({ owner: 'owner-1', team: 'team-1', status: ProjectStatus.PENDING });
+    await expect(service.updateIndividualParticipant('p', { userId, selected: true }, 'owner-1', UserRole.USER))
+      .rejects.toBeInstanceOf(BadRequestException);
+    projectModelMock.findById.mockResolvedValue({ owner: 'owner-1', status: ProjectStatus.CLOSED });
+    await expect(service.updateIndividualParticipant('p', { userId, selected: true }, 'owner-1', UserRole.USER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(projectModelMock.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('blocks linking a team while individual participants remain', async () => {
+    projectModelMock.findById.mockResolvedValue({
+      owner: 'owner-1', individualParticipants: [new Types.ObjectId()],
+      status: ProjectStatus.PENDING, get: jest.fn(),
+    });
+    await expect(service.update('p', { team: '507f1f77bcf86cd799439012' }, 'owner-1', UserRole.USER))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(projectModelMock.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(projectModelMock.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it.each([true, false])(
@@ -503,6 +548,7 @@ describe('ProjectsService', () => {
     expect(projectModelMock.find).toHaveBeenCalledWith({
       $or: [
         { owner: 'user-1' },
+        { team: null, individualParticipants: 'user-1' },
         { team: 'team-1', excludedTeamMemberships: { $ne: 'membership-1' } },
       ],
     });

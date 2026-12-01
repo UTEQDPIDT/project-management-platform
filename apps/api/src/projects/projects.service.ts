@@ -10,6 +10,7 @@ import {
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { UpdateProjectMemberDto } from './dto/update-project-member.dto';
+import { UpdateIndividualParticipantDto } from './dto/update-individual-participant.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
@@ -142,7 +143,11 @@ export class ProjectsService {
     }
 
     return {
-      $or: [{ owner: actorId }, ...await this.getAccessibleTeamMemberships(actorId)],
+      $or: [
+        { owner: actorId },
+        { team: null, individualParticipants: actorId },
+        ...await this.getAccessibleTeamMemberships(actorId),
+      ],
     };
   }
 
@@ -164,6 +169,9 @@ export class ProjectsService {
     const projectTeamId = this.toId(project.team);
 
     if (!projectTeamId) {
+      if ((project.individualParticipants ?? []).some((participant) => this.toId(participant) === actorId)) {
+        return;
+      }
       throw new AccessDeniedException({
         reason: AccessDeniedReason.PROJECT_VIEW_FORBIDDEN,
         message: 'You are not allowed to view this project.',
@@ -357,6 +365,7 @@ export class ProjectsService {
       })
       .populate({ path: 'relatedProjects', match: queryFilter })
       .populate('owner')
+      .populate({ path: 'individualParticipants', select: 'givenName familyName email avatarUrl type' })
       .populate('updatedBy')
       .populate('firstValidatedBy')
       .populate('closedBy')
@@ -383,6 +392,7 @@ export class ProjectsService {
       })
       .populate({ path: 'relatedProjects', match: relatedFilter })
       .populate('owner')
+      .populate({ path: 'individualParticipants', select: 'givenName familyName email avatarUrl type' })
       .populate('updatedBy')
       .populate('firstValidatedBy')
       .populate('closedBy');
@@ -423,6 +433,7 @@ export class ProjectsService {
       })
       .populate({ path: 'relatedProjects', match: relatedFilter })
       .populate('owner')
+      .populate({ path: 'individualParticipants', select: 'givenName familyName email avatarUrl type' })
       .populate('updatedBy')
       .populate('firstValidatedBy')
       .populate('closedBy');
@@ -526,16 +537,71 @@ export class ProjectsService {
       );
     }
 
-    await this.projectModel.findByIdAndUpdate(id, {
+    const teamChanged = updateProjectDto.team !== undefined &&
+      this.toId(updateProjectDto.team) !== this.toId(project.team);
+    if (teamChanged && project.status === ProjectStatus.CLOSED) {
+      throw new ForbiddenException('No se puede cambiar el equipo de un proyecto cerrado.');
+    }
+    if (teamChanged && (project.individualParticipants ?? []).length > 0) {
+      throw new BadRequestException('Retira los participantes individuales antes de cambiar el equipo.');
+    }
+
+    const updateData = {
       ...updateProjectDto,
-      ...(updateProjectDto.team !== undefined &&
-      this.toId(updateProjectDto.team) !== this.toId(project.team)
-        ? { excludedTeamMemberships: [] }
-        : {}),
+      ...(teamChanged ? { excludedTeamMemberships: [] } : {}),
       updatedBy: userId,
-    });
+    };
+    if (teamChanged) {
+      const updated = await this.projectModel.findOneAndUpdate({
+        _id: id,
+        team: project.team ?? null,
+        $or: [{ individualParticipants: { $exists: false } }, { individualParticipants: { $size: 0 } }],
+        validationStatus: { $ne: ProjectValidation.FINAL_VALIDATION },
+        status: { $ne: ProjectStatus.CLOSED },
+      }, updateData);
+      if (!updated) throw new ConflictException('El proyecto cambió; vuelve a cargarlo e inténtalo de nuevo.');
+    } else {
+      await this.projectModel.findByIdAndUpdate(id, updateData);
+    }
 
     return { id, message: 'Project updated successfully' };
+  }
+
+  async updateIndividualParticipant(
+    id: string,
+    dto: UpdateIndividualParticipantDto,
+    actorId: string,
+    actorRole: UserRole,
+  ) {
+    const project = await this.projectModel.findById(id);
+    if (!project) throw new NotFoundException(`Project with ID: ${id} not found`);
+    if (actorRole !== UserRole.ADMIN && this.toId(project.owner) !== actorId) {
+      throw new ForbiddenException('No tienes permiso para modificar los participantes.');
+    }
+    if (project.validationStatus === ProjectValidation.FINAL_VALIDATION || project.status === ProjectStatus.CLOSED) {
+      throw new ForbiddenException('No se pueden modificar los participantes de un proyecto cerrado.');
+    }
+    if (project.team) throw new BadRequestException('No se pueden agregar participantes individuales a un proyecto con equipo.');
+    if (this.toId(project.owner) === dto.userId.toLowerCase()) {
+      throw new BadRequestException('El creador del proyecto debe permanecer como participante.');
+    }
+    if (dto.selected && !await this.userModel.exists({ _id: dto.userId })) {
+      throw new BadRequestException('El usuario seleccionado no existe.');
+    }
+    const participantId = new Types.ObjectId(dto.userId);
+    const updated = await this.projectModel.findOneAndUpdate(
+      {
+        _id: id, team: null, owner: project.owner,
+        status: { $ne: ProjectStatus.CLOSED },
+        validationStatus: { $ne: ProjectValidation.FINAL_VALIDATION },
+      },
+      dto.selected
+        ? { $addToSet: { individualParticipants: participantId } }
+        : { $pull: { individualParticipants: participantId } },
+      { new: true },
+    );
+    if (!updated) throw new ConflictException('El proyecto cambió; vuelve a cargarlo e inténtalo de nuevo.');
+    return { id };
   }
 
   async updateMember(
