@@ -26,7 +26,7 @@ const Page = () => {
       <Header>
         <HeaderHeading className="flex-row gap-2">
           <Badge variant="orange">Editando</Badge>
-          <HeaderTitle className="line-clamp-1">{project.name}</HeaderTitle>
+          <HeaderTitle className="line-clamp-1">{project?.name}</HeaderTitle>
         </HeaderHeading>
         <HeaderAction className="w-full sm:w-auto mt-4 sm:mt-0">
           <Button asChild variant="ghost" className="w-full sm:w-auto">

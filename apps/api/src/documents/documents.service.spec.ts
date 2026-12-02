@@ -250,10 +250,12 @@ describe('DocumentsService eligibility', () => {
   });
 
   it.each([
-    { leader: undefined, recipient: 'owner', expected: 'Líder de Grupo de Investigación', hours: 6 },
-    { leader: 'member', recipient: 'owner', expected: 'Miembro de Grupo de Investigación', hours: 3 },
-    { leader: 'member', recipient: 'member', expected: 'Líder de Grupo de Investigación', hours: 6 },
-  ])('uses the designated team leader in recognitions: $recipient, $leader', async ({ leader, recipient, expected, hours }) => {
+    { leader: undefined, projectLeader: undefined, recipient: 'owner', expected: 'Líder de Proyecto', hours: 6 },
+    { leader: 'member', projectLeader: undefined, recipient: 'owner', expected: 'Líder de Proyecto', hours: 6 },
+    { leader: 'member', projectLeader: undefined, recipient: 'member', expected: 'Líder de Grupo de Investigación', hours: 6 },
+    { leader: 'member', projectLeader: 'member', recipient: 'member', expected: 'Líder de Proyecto', hours: 6 },
+    { leader: 'member', projectLeader: 'member', recipient: 'owner', expected: 'Miembro de Grupo de Investigación', hours: 3 },
+  ])('uses project leadership before team roles: $recipient, $leader, $projectLeader', async ({ leader, projectLeader, recipient, expected, hours }) => {
     const ownerId = new Types.ObjectId(userId);
     const memberId = new Types.ObjectId();
     const recipientId = recipient === 'owner' ? ownerId : memberId;
@@ -274,6 +276,7 @@ describe('DocumentsService eligibility', () => {
       populate: jest.fn().mockReturnValue({
         populate: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue({
           _id: new Types.ObjectId(projectId), owner: ownerId, team,
+          leader: projectLeader === 'member' ? memberId : undefined,
           validationStatus: ProjectValidation.FIRST_VALIDATION,
           name: 'Proyecto', objective: 'Objetivo', status: ProjectStatus.IN_PROGRESS,
         }) }),

@@ -79,7 +79,9 @@ const ProjectPage = () => {
   };
 
   const isOwner = Boolean(
-    user?._id && project?.owner?._id && user._id === project.owner._id,
+    user?._id && project &&
+      (user._id === project.owner?._id ||
+        user._id === (project.leader === undefined ? project.owner?._id : project.leader)),
   );
 
   const progress = calculateProgress(activities ?? []);

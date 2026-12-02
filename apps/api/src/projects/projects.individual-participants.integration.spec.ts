@@ -1,6 +1,6 @@
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import { DashboardPeriod, ProjectStatus, ProjectValidation, UserRole, UserType } from '@repo/types';
+import { DashboardPeriod, ImpactLevel, ProjectStatus, ProjectValidation, UserRole, UserType } from '@repo/types';
 import { Connection, createConnection, Model, Types } from 'mongoose';
 import { ActivitiesService } from '../activities/activities.service';
 import { DashboardService } from '../dashboard/dashboard.service';
@@ -17,6 +17,7 @@ import { DevelopmentLine, DevelopmentLineSchema } from '../schemas/development-l
 import { DevelopmentLineSubcategory, DevelopmentLineSubcategorySchema } from '../schemas/development-line-subcategory.schema.seed';
 import { Programa, ProgramaSchema } from '../schemas/project-programs.seed';
 import { ProjectsService } from './projects.service';
+import { TeamsService } from '../teams/teams.service';
 
 // eslint-disable-next-line turbo/no-undeclared-env-vars
 const mongoUri = process.env.PROJECT_TEST_MONGODB_URI;
@@ -29,6 +30,7 @@ describeWithMongo('individual project participants (MongoDB)', () => {
   let teams: Model<Team>;
   let service: ProjectsService;
   let dashboard: DashboardService;
+  let teamService: TeamsService;
   const projectIds: Types.ObjectId[] = [];
   const teamIds: Types.ObjectId[] = [];
   const owner = new Types.ObjectId();
@@ -57,13 +59,20 @@ describeWithMongo('individual project participants (MongoDB)', () => {
         { provide: getModelToken(User.name), useValue: users },
         { provide: getModelToken(Team.name), useValue: teams },
         { provide: getModelToken(Event.name), useValue: {} },
-        { provide: ActivitiesService, useValue: {} },
-        { provide: FilesService, useValue: {} },
-        { provide: ProductsService, useValue: {} },
+        { provide: ActivitiesService, useValue: {
+          createOnBulk: jest.fn().mockResolvedValue([]),
+          deleteManyByEntity: jest.fn().mockResolvedValue(undefined),
+        } },
+        { provide: FilesService, useValue: {
+          findFilesForEntity: jest.fn().mockResolvedValue([]),
+          deleteFilesForResource: jest.fn().mockResolvedValue(undefined),
+        } },
+        { provide: ProductsService, useValue: { deleteMany: jest.fn().mockResolvedValue(undefined) } },
       ],
     }).compile();
     service = module.get(ProjectsService);
     dashboard = module.get(DashboardService);
+    teamService = new TeamsService(teams, users, projects, connection);
   });
 
   afterAll(async () => {
@@ -132,14 +141,186 @@ describeWithMongo('individual project participants (MongoDB)', () => {
 
   it('cannot add an individual and link a team concurrently', async () => {
     const id = await makeProject();
+    const teamId = new Types.ObjectId();
+    teamIds.push(teamId);
+    await teams.collection.insertOne({ _id: teamId, teamName: 'Concurrent link team', memberships: [] });
+    await service.updateLeader(id, null, owner.toString(), UserRole.USER);
     const results = await Promise.allSettled([
       service.updateIndividualParticipant(id, {
         userId: participant.toString(), selected: true,
       }, owner.toString(), UserRole.USER),
-      service.update(id, { team: new Types.ObjectId().toString() }, owner.toString(), UserRole.USER),
+      service.update(id, { team: teamId.toString() }, owner.toString(), UserRole.USER),
     ]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const project = (await projects.findById(id))!;
     expect(Boolean(project.team) && project.individualParticipants.length > 0).toBe(false);
+  });
+
+  it('lets the current leader manage participants and revokes that permission when replaced', async () => {
+    const id = await makeProject();
+    await expect(service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER))
+      .rejects.toThrow('participante');
+    await service.updateIndividualParticipant(id, {
+      userId: participant.toString(), selected: true,
+    }, owner.toString(), UserRole.USER);
+    await service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER);
+    await expect(service.updateIndividualParticipant(id, {
+      userId: participant.toString(), selected: false,
+    }, owner.toString(), UserRole.USER)).rejects.toThrow('líder');
+    await service.update(id, { name: 'Updated by leader' }, participant.toString(), UserRole.USER);
+    await service.updateLeader(id, owner.toString(), owner.toString(), UserRole.USER);
+    await expect(service.update(id, { name: 'Former leader' }, participant.toString(), UserRole.USER))
+      .rejects.toThrow();
+    await expect(service.updateLeader(id, participant.toString(), participant.toString(), UserRole.USER))
+      .rejects.toThrow();
+    await service.updateLeader(id, null, owner.toString(), UserRole.USER);
+    await service.updateIndividualParticipant(id, {
+      userId: participant.toString(), selected: false,
+    }, owner.toString(), UserRole.USER);
+    const teamId = new Types.ObjectId();
+    teamIds.push(teamId);
+    await teams.collection.insertOne({ _id: teamId, teamName: 'Link target team', memberships: [] });
+    await service.update(id, { team: teamId.toString() }, owner.toString(), UserRole.USER);
+    expect((await projects.findById(id))?.leader).toBeNull();
+  });
+
+  it('coordinates individual removal with leader assignment', async () => {
+    const id = await makeProject();
+    await service.updateIndividualParticipant(id, {
+      userId: participant.toString(), selected: true,
+    }, owner.toString(), UserRole.USER);
+    const results = await Promise.allSettled([
+      service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER),
+      service.updateIndividualParticipant(id, {
+        userId: participant.toString(), selected: false,
+      }, owner.toString(), UserRole.USER),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const project = (await projects.findById(id))!;
+    if (project.leader?.toString() === participant.toString()) {
+      expect(project.individualParticipants.some((user) => user._id.toString() === participant.toString())).toBe(true);
+    } else {
+      expect(project.individualParticipants).toHaveLength(0);
+    }
+  });
+
+  it('allows the current project leader to delete the project, but not a former leader', async () => {
+    const id = await makeProject();
+    await service.updateIndividualParticipant(id, {
+      userId: participant.toString(), selected: true,
+    }, owner.toString(), UserRole.USER);
+    await service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER);
+    await service.updateLeader(id, owner.toString(), owner.toString(), UserRole.USER);
+    await expect(service.remove(id, participant.toString(), UserRole.USER)).rejects.toThrow();
+    await service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER);
+    await service.remove(id, participant.toString(), UserRole.USER);
+    expect(await projects.findById(id)).toBeNull();
+  });
+
+  it('initializes leadership according to participation when creating a project', async () => {
+    const teamId = new Types.ObjectId();
+    teamIds.push(teamId);
+    await teams.collection.insertOne({
+      _id: teamId, teamName: 'Creation test team',
+      memberships: [{ _id: new Types.ObjectId(), user: participant, role: 'MEMBER', status: 'ACTIVE' }],
+    });
+    const data = {
+      name: 'New project', objective: 'Objective', trlRating: 1, impactLevel: ImpactLevel.LOCAL,
+      activities: [{ name: 'A' }, { name: 'B' }, { name: 'C' }],
+      impactAreas: [], prioritiesPND: [], sustainableObjectives: [], innovationLines: [],
+      innovationLinesSubcategories: [], organization: '', relatedProjects: [],
+      startDate: new Date(), endDate: new Date(), program: new Types.ObjectId().toString(),
+    };
+    const withoutTeam = await service.create({ ...data, team: null }, owner.toString());
+    const memberCreated = await service.create({ ...data, team: teamId.toString() }, participant.toString());
+    const outsiderCreated = await service.create({ ...data, team: teamId.toString() }, owner.toString());
+    projectIds.push(withoutTeam._id, memberCreated._id, outsiderCreated._id);
+    expect(withoutTeam.leader?.toString()).toBe(owner.toString());
+    expect(memberCreated.leader?.toString()).toBe(participant.toString());
+    expect(outsiderCreated.leader).toBeNull();
+  });
+
+  it('requires an active selected team participant and protects team leaders from removal', async () => {
+    const teamId = new Types.ObjectId();
+    const membershipId = new Types.ObjectId();
+    teamIds.push(teamId);
+    await teams.collection.insertOne({
+      _id: teamId,
+      teamName: 'Leadership test team',
+      memberships: [
+        { _id: new Types.ObjectId(), user: owner, role: 'OWNER', status: 'ACTIVE' },
+        { _id: membershipId, user: participant, role: 'MEMBER', status: 'ACTIVE' },
+        { _id: new Types.ObjectId(), user: new Types.ObjectId(), role: 'MEMBER', status: 'ACTIVE' },
+        { _id: new Types.ObjectId(), user: new Types.ObjectId(), role: 'MEMBER', status: 'ACTIVE' },
+      ],
+    });
+    const id = await makeProject();
+    await projects.updateOne({ _id: id }, { $set: { team: teamId, excludedTeamMemberships: [membershipId] } });
+    await expect(service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER))
+      .rejects.toThrow('participante');
+    await service.updateMember(id, { membershipId: membershipId.toString(), selected: true }, owner.toString(), UserRole.USER);
+    await service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER);
+    await expect(service.update(id, { team: null }, owner.toString(), UserRole.USER)).rejects.toThrow('líder');
+    await expect(teamService.deleteTeam(teamId.toString(), owner.toString(), UserRole.USER)).rejects.toThrow('proyectos');
+    await expect(service.updateMember(id, { membershipId: membershipId.toString(), selected: false }, owner.toString(), UserRole.USER))
+      .rejects.toThrow('líder');
+    await expect(teamService.removeMember(teamId.toString(), participant.toString(), owner.toString(), UserRole.USER))
+      .rejects.toThrow('líder');
+    await service.updateLeader(id, null, owner.toString(), UserRole.USER);
+    await teamService.removeMember(teamId.toString(), participant.toString(), owner.toString(), UserRole.USER);
+    await service.update(id, { team: null }, owner.toString(), UserRole.USER);
+    await teamService.deleteTeam(teamId.toString(), owner.toString(), UserRole.USER);
+  });
+
+  it('coordinates simultaneous team removal and project leader assignment', async () => {
+    const teamId = new Types.ObjectId();
+    teamIds.push(teamId);
+    await teams.collection.insertOne({
+      _id: teamId,
+      teamName: 'Leadership race test',
+      memberships: [
+        { _id: new Types.ObjectId(), user: owner, role: 'OWNER', status: 'ACTIVE' },
+        { _id: new Types.ObjectId(), user: participant, role: 'MEMBER', status: 'ACTIVE' },
+        { _id: new Types.ObjectId(), user: new Types.ObjectId(), role: 'MEMBER', status: 'ACTIVE' },
+        { _id: new Types.ObjectId(), user: new Types.ObjectId(), role: 'MEMBER', status: 'ACTIVE' },
+      ],
+    });
+
+    const id = await makeProject();
+    await projects.updateOne({ _id: id }, { $set: { team: teamId } });
+    const results = await Promise.allSettled([
+      service.updateLeader(id, participant.toString(), owner.toString(), UserRole.USER),
+      teamService.removeMember(teamId.toString(), participant.toString(), owner.toString(), UserRole.USER),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const project = (await projects.findById(id))!;
+    const team = (await teams.findById(teamId))!;
+    if (project.leader?.toString() === participant.toString()) {
+      expect(team.memberships.some((membership) => membership.user.toString() === participant.toString())).toBe(true);
+    } else {
+      expect(team.memberships.some((membership) => membership.user.toString() === participant.toString())).toBe(false);
+    }
+  });
+
+  it('does not link a project to a team that is being deleted', async () => {
+    const teamId = new Types.ObjectId();
+    teamIds.push(teamId);
+    await teams.collection.insertOne({
+      _id: teamId, teamName: 'Deletion race team',
+      memberships: [{ _id: new Types.ObjectId(), user: owner, role: 'OWNER', status: 'ACTIVE' }],
+    });
+    const id = await makeProject();
+    await service.updateLeader(id, null, owner.toString(), UserRole.USER);
+    const results = await Promise.allSettled([
+      service.update(id, { team: teamId.toString() }, owner.toString(), UserRole.USER),
+      teamService.deleteTeam(teamId.toString(), owner.toString(), UserRole.USER),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const project = (await projects.findById(id))!;
+    if (project.team) {
+      expect(await teams.exists({ _id: teamId })).not.toBeNull();
+    } else {
+      expect(await teams.exists({ _id: teamId })).toBeNull();
+    }
   });
 });

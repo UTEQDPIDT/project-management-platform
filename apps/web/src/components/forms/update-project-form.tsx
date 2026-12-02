@@ -218,7 +218,7 @@ export function UpdateProjectForm({ project }: UpdateProjectFormProps) {
       const cleanedData = {
         ...data,
         organization: data.organization === '' ? undefined : data.organization,
-        team: data.team === '' ? undefined : data.team,
+        team: data.team === '' ? null : data.team,
         program: data.program === '' ? undefined : data.program,
       };
 
@@ -934,8 +934,13 @@ export function UpdateProjectForm({ project }: UpdateProjectFormProps) {
                           Retira los participantes individuales desde el proyecto antes de vincular un equipo.
                         </FieldDescription>
                       )}
+                      {(project.leader === undefined ? project.owner?._id : project.leader) && (
+                        <FieldDescription>
+                          Desasigna al líder del proyecto antes de cambiar o desvincular el equipo.
+                        </FieldDescription>
+                      )}
                     </FieldContent>
-                    <Select {...field} onValueChange={onChange}>
+                    <Select {...field} value={field.value || 'none'} onValueChange={(value) => onChange(value === 'none' ? '' : value)}>
                       <SelectTrigger
                         id={field.name}
                         onBlur={onBlur}
@@ -944,6 +949,10 @@ export function UpdateProjectForm({ project }: UpdateProjectFormProps) {
                         <SelectValue placeholder="Sin selección" />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="none">Sin equipo</SelectItem>
+                        {project.team && !teams?.some((team: ITeam) => team._id === project.team?._id) && (
+                          <SelectItem value={project.team._id}>{project.team.teamName} (equipo actual)</SelectItem>
+                        )}
                         {loadingTeams ? (
                           <LoadingMessage message="Cargando equipos" />
                         ) : teams.length > 0 ? (

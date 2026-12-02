@@ -172,17 +172,19 @@ describe('ProjectsService', () => {
           owner: 'owner-1',
           team: '507f1f77bcf86cd799439012',
           ...(selected ? {} : {
-            $or: [
-              { excludedTeamMemberships: new Types.ObjectId(membershipId) },
-              {
-                $expr: {
-                  $gt: [
-                    { $size: { $setDifference: [[anotherMembershipId], { $setDifference: [{ $ifNull: ['$excludedTeamMemberships', []] }, []] }] } },
-                    0,
-                  ],
+            $and: [{
+              $or: [
+                { excludedTeamMemberships: new Types.ObjectId(membershipId) },
+                {
+                  $expr: {
+                    $gt: [
+                      { $size: { $setDifference: [[anotherMembershipId], { $setDifference: [{ $ifNull: ['$excludedTeamMemberships', []] }, []] }] } },
+                      0,
+                    ],
+                  },
                 },
-              },
-            ],
+              ],
+            }],
           }),
         }),
         selected
@@ -263,7 +265,7 @@ describe('ProjectsService', () => {
     );
     expect(projectModelMock.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        $or: expect.arrayContaining([
+        $and: [expect.objectContaining({ $or: expect.arrayContaining([
           { $expr: { $gt: [
             { $size: { $setDifference: [
               [creatorId],
@@ -271,7 +273,7 @@ describe('ProjectsService', () => {
             ] } },
             0,
           ] } },
-        ]),
+        ]) })],
       }),
       expect.any(Object),
       { new: true },
@@ -507,8 +509,8 @@ describe('ProjectsService', () => {
 
     await service.update('p1', updateDto, 'admin-1', UserRole.ADMIN);
 
-    expect(projectModelMock.findByIdAndUpdate).toHaveBeenCalledWith(
-      'p1',
+    expect(projectModelMock.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'p1' }),
       expect.objectContaining({ updatedBy: 'admin-1' }),
     );
   });

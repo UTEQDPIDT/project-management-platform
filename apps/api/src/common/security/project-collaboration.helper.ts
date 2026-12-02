@@ -3,7 +3,7 @@ import { UserRole } from '@repo/types';
 type TeamMembershipLike = {
   _id?: unknown;
   user?: unknown;
-  status?: string;
+  status?: string | null;
 };
 
 type TeamLike = {
@@ -39,8 +39,8 @@ export function hasProjectCollaborationAccess(
     return true;
   }
 
-  const isActiveStatus = (status: string | undefined) =>
-    status === undefined ||
+  const isActiveStatus = (status: string | null | undefined) =>
+    status == null ||
     (typeof status === 'string' && status.trim().toUpperCase() === 'ACTIVE');
 
   return (project.team?.memberships ?? []).some(

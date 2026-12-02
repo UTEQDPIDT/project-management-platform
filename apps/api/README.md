@@ -128,10 +128,22 @@ permissions, including reassignment and deletion; former leaders lose those
 permissions. Select another leader before removing the current
 leader or changing their role to collaborator.
 
+### Project leadership
+
+The creator and current project leader can manage the project. Existing projects
+without a stored leader use their creator as leader. `PATCH /projects/:id/leader`
+accepts `{ "userId": "..." }` for a selected active participant, or
+`{ "userId": null }` to explicitly clear the leader. A new team-linked project
+starts without a leader if its creator is not an active team participant.
+Reassign or clear the leader before deselecting or removing that participant.
+Clear the leader and remove individual participants before changing or unlinking
+the team. A team with linked projects cannot be deleted until they are unlinked.
+Leadership assignment and team membership changes require MongoDB transactions.
+
 ### Constancias de investigación
 
 Administrators issue and refresh constancias from **Constancias**. Only teachers
-who own a project or are active, selected team participants are eligible, and
+who own a project or are active, selected team or individual participants are eligible, and
 projects under review are excluded. The administrator enters a folio, which is
 unique per issuance year. Refreshing replaces the stored PDF using the current
 project and activity data while retaining the same teacher, project, folio, and
@@ -140,7 +152,8 @@ in the `recognitions` GridFS bucket.
 The project table lists active team members selected for that project, rather
 than every member of the team. The project owner's active membership remains
 selected even if an older exclusion record exists.
-The team role and default recommended hours use the designated team leader.
+The project leader role takes precedence; otherwise, the team role and default
+recommended hours use the designated team leader.
 Changing a leader does not alter an already stored PDF until it is refreshed;
 the editable DOCX is generated from current data when downloaded.
 

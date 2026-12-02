@@ -9,7 +9,7 @@ import {
   UserRole,
 } from '@repo/types';
 import { useUserProfile } from 'context/profile-provider';
-import { updateIndividualParticipant, updateProjectMember } from '@/services/projects.service';
+import { updateIndividualParticipant, updateProjectLeader, updateProjectMember } from '@/services/projects.service';
 import { useGetTeamPickerUsers } from '@/hooks/user';
 import { Button } from './ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
@@ -22,8 +22,9 @@ export function ProjectMembers({ project }: { project: IProject }) {
   const { user } = useUserProfile();
   const queryClient = useQueryClient();
   const [selectedUserId, setSelectedUserId] = useState('');
+  const leaderId = project.leader === undefined ? project.owner?._id : project.leader;
   const canManage =
-    user.role === UserRole.ADMIN || user._id === project.owner?._id;
+    user.role === UserRole.ADMIN || user._id === project.owner?._id || user._id === leaderId;
   const { data: users = [], isLoading: loadingUsers, isError: usersError } =
     useGetTeamPickerUsers(canManage && !project.team);
   const locked =
@@ -84,7 +85,60 @@ export function ProjectMembers({ project }: { project: IProject }) {
     },
   });
 
+  const leaderMutation = useMutation({
+    mutationFn: (userId: string | null) => updateProjectLeader(project._id, userId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['project', project._id] }),
+        queryClient.invalidateQueries({ queryKey: ['projects'] }),
+        queryClient.invalidateQueries({ queryKey: ['projects-by-owner'] }),
+      ]);
+      toast.success('Líder del proyecto actualizado');
+    },
+    onError: (error) => {
+      const message = axios.isAxiosError<{ message?: string }>(error)
+        ? error.response?.data?.message
+        : undefined;
+      toast.error('No se pudo actualizar el líder', {
+        description: typeof message === 'string' ? message : undefined,
+      });
+      void queryClient.invalidateQueries({ queryKey: ['project', project._id] });
+    },
+  });
+
   if (!canManage) return null;
+
+  const eligibleLeaders = project.team
+    ? (project.team.memberships ?? [])
+      .filter((membership) =>
+        membership.user &&
+        (membership.status == null || membership.status?.trim().toUpperCase() === TeamMembershipStatus.ACTIVE) &&
+        (membership.user._id === project.owner?._id || !(project.excludedTeamMemberships ?? []).includes(membership._id)),
+      )
+      .map((membership) => membership.user)
+    : [project.owner, ...(project.individualParticipants ?? [])].filter(Boolean);
+  const uniqueLeaders = [...new Map(eligibleLeaders.map((candidate) => [candidate._id, candidate])).values()];
+  const leaderControl = (
+    <div className="space-y-2">
+      <label htmlFor="project-leader" className="text-sm font-medium">Líder del proyecto</label>
+      <Select value={leaderId ?? 'none'} onValueChange={(value) => leaderMutation.mutate(value === 'none' ? null : value)}
+        disabled={locked || leaderMutation.isPending || mutation.isPending || individualMutation.isPending}>
+        <SelectTrigger id="project-leader"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">Sin líder</SelectItem>
+          {leaderId && !uniqueLeaders.some((candidate) => candidate._id === leaderId) && (
+            <SelectItem value={leaderId} disabled>Líder actual (no elegible)</SelectItem>
+          )}
+          {uniqueLeaders.map((candidate) => (
+            <SelectItem key={candidate._id} value={candidate._id}>
+              {candidate.givenName} {candidate.familyName}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-sm text-muted-foreground">Desasigna al líder antes de cambiar el equipo o retirar al líder actual.</p>
+    </div>
+  );
 
   if (!project.team) {
     const participants = project.individualParticipants ?? [];
@@ -92,6 +146,7 @@ export function ProjectMembers({ project }: { project: IProject }) {
     const available = users.filter((candidate: { _id: string }) => !existing.has(candidate._id));
     return (
       <div className="space-y-3">
+        {leaderControl}
         <p className="text-sm text-muted-foreground">
           Agrega participantes individuales; tendrán acceso al proyecto y contarán en las métricas.
         </p>
@@ -99,7 +154,7 @@ export function ProjectMembers({ project }: { project: IProject }) {
         {participants.map((participant) => (
           <div key={participant._id} className="flex items-center justify-between gap-2">
             <span className="text-sm">{participant.givenName} {participant.familyName}</span>
-            <Button type="button" variant="ghost" size="sm" disabled={locked || individualMutation.isPending}
+            <Button type="button" variant="ghost" size="sm" disabled={locked || individualMutation.isPending || leaderMutation.isPending || participant._id === leaderId}
               onClick={() => individualMutation.mutate({ userId: participant._id, selected: false })}>
               Quitar
             </Button>
@@ -135,7 +190,7 @@ export function ProjectMembers({ project }: { project: IProject }) {
   const members = (project.team.memberships ?? []).filter(
     (membership) =>
       membership.user &&
-      (membership.status === undefined ||
+      (membership.status == null ||
         membership.status?.trim().toUpperCase() ===
           TeamMembershipStatus.ACTIVE),
   );
@@ -148,6 +203,7 @@ export function ProjectMembers({ project }: { project: IProject }) {
 
   return (
     <div className="space-y-2">
+      {leaderControl}
       <p className="text-sm text-muted-foreground">
         Selecciona los integrantes con acceso al proyecto y que cuentan en las
         métricas. El creador permanece seleccionado si pertenece al equipo.
@@ -174,7 +230,7 @@ export function ProjectMembers({ project }: { project: IProject }) {
             <label key={membership._id} className="flex items-center gap-2">
               <Checkbox
                 checked={isOwnerMembership(membership) || !excluded.has(membership._id)}
-                disabled={locked || mutation.isPending || isOwnerMembership(membership)}
+                disabled={locked || mutation.isPending || leaderMutation.isPending || isOwnerMembership(membership) || membership.user._id === leaderId}
                 onCheckedChange={(checked) => {
                   if (checked === false && selectedCount <= 1) {
                     toast.error(

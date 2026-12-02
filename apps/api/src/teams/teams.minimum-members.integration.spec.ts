@@ -3,6 +3,7 @@ import { UserRole } from '@repo/types';
 import { Connection, createConnection, Model, Types } from 'mongoose';
 import { Team, TeamSchema } from '../schemas/team.schema';
 import { User, UserSchema } from '../schemas/user.schema';
+import { Project, ProjectSchema } from '../schemas/project.schema';
 import { TeamsService } from './teams.service';
 
 // These integration tests are run directly with Jest, not through Turbo.
@@ -26,7 +27,7 @@ describeWithMongo('team minimum membership (MongoDB)', () => {
     connection = await createConnection(mongoUri!).asPromise();
     teams = connection.model(Team.name, TeamSchema);
     users = connection.model(User.name, UserSchema);
-    service = new TeamsService(teams, users);
+    service = new TeamsService(teams, users, connection.model(Project.name, ProjectSchema), connection);
   });
 
   afterAll(async () => {

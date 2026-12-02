@@ -117,13 +117,14 @@ export class DocumentsService {
     const userName = customUserName || [user.givenName, user.familyName].filter(Boolean).join(' ');
     if (!userName) throw new BadRequestException('El docente no tiene nombre registrado.');
 
-    let userTeamMembership = 'Líder de Proyecto';
-    let defaultHours = 6;
-    if (!project.team && this.id(project.owner) !== userId) {
-      userTeamMembership = 'Miembro desarrollador de proyecto';
-      defaultHours = 3;
-    }
-    if (project.team) {
+    const projectLeaderId = project.leader === undefined
+      ? this.id(project.owner)
+      : this.id(project.leader);
+    let userTeamMembership = projectLeaderId === userId
+      ? 'Líder de Proyecto'
+      : 'Miembro desarrollador de proyecto';
+    let defaultHours = projectLeaderId === userId ? 6 : 3;
+    if (project.team && projectLeaderId !== userId) {
       const team = await this.teams.findById(project.team);
       const teamMember = team?.memberships?.find(
         (m) => m.user?.toString() === userId || (m.user as any)?._id?.toString() === userId,

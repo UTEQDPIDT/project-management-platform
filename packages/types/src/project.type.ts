@@ -20,6 +20,7 @@ export interface IProject {
   organization?: string;
   impactLevel: ImpactLevel;
   owner: IUser;
+  leader?: string | null;
   team?: ITeam;
   excludedTeamMemberships?: string[];
   individualParticipants?: IUser[];

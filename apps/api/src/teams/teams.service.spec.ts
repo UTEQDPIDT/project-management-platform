@@ -1,9 +1,10 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserRole } from '@repo/types';
 import { Team } from '../schemas/team.schema';
 import { User } from '../schemas/user.schema';
+import { Project } from '../schemas/project.schema';
 import { TeamsService } from './teams.service';
 
 describe('TeamsService', () => {
@@ -38,6 +39,8 @@ describe('TeamsService', () => {
         TeamsService,
         { provide: getModelToken(Team.name), useValue: teamModelMock },
         { provide: getModelToken(User.name), useValue: userModelMock },
+        { provide: getModelToken(Project.name), useValue: {} },
+        { provide: getConnectionToken(), useValue: {} },
       ],
     }).compile();
 

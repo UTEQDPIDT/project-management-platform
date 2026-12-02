@@ -57,6 +57,10 @@ const updateIndividualParticipant = async (projectId: string, userId: string, se
   await api.patch(`/projects/${projectId}/individual-participants`, { userId, selected });
 };
 
+const updateProjectLeader = async (projectId: string, userId: string | null) => {
+  await api.patch(`/projects/${projectId}/leader`, { userId });
+};
+
 const deleteProject = async (id: string) => {
   const { data } = await api.delete(`/projects/${id}`);
   return data;
@@ -146,6 +150,7 @@ export {
   updateProject,
   updateProjectMember,
   updateIndividualParticipant,
+  updateProjectLeader,
   deleteProject,
   getProjectsDashboard,
   applyFirstValidation,

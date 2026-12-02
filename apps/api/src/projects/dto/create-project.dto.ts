@@ -101,7 +101,7 @@ export class CreateProjectDto {
   })
   @IsOptional()
   @IsMongoId()
-  team: string;
+  team: string | null;
 
   @ApiPropertyOptional({
     description: 'Otros proyectos relacionados o previos al proyecto.',

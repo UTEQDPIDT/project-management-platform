@@ -54,6 +54,10 @@ export class Team extends Document {
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'User' })
   leader?: mongoose.Types.ObjectId;
 
+  // Transactional writes to this field coordinate project leadership with membership changes.
+  @Prop({ type: Number, default: 0 })
+  projectLeadershipRevision?: number;
+
   @ApiProperty({ description: 'Indica si el equipo es privado' })
   @Prop({ default: false })
   isPrivate: boolean;
