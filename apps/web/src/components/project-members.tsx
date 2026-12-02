@@ -15,6 +15,7 @@ import { Button } from './ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { useState } from 'react';
 import { Checkbox } from './ui/checkbox';
+import { Separator } from './ui/separator';
 import { toast } from 'sonner';
 import axios from 'axios';
 
@@ -136,7 +137,7 @@ export function ProjectMembers({ project }: { project: IProject }) {
           ))}
         </SelectContent>
       </Select>
-      <p className="text-sm text-muted-foreground">Desasigna al líder antes de cambiar el equipo o retirar al líder actual.</p>
+      <p className="text-sm text-muted-foreground">Desasigna al líder antes de cambiar o asignar un equipo.</p>
     </div>
   );
 
@@ -145,21 +146,26 @@ export function ProjectMembers({ project }: { project: IProject }) {
     const existing = new Set([project.owner?._id, ...participants.map((participant) => participant._id)]);
     const available = users.filter((candidate: { _id: string }) => !existing.has(candidate._id));
     return (
-      <div className="space-y-3">
+      <div className="space-y-5">
         {leaderControl}
+        <Separator />
+        <h3 className="text-sm font-semibold">Participantes individuales</h3>
         <p className="text-sm text-muted-foreground">
-          Agrega participantes individuales; tendrán acceso al proyecto y contarán en las métricas.
+          Agrega participantes individuales (si el proyecto no está vinculado a ningún equipo). Todos tendrán acceso al proyecto. Líder y creador no se pueden eliminar.
+          Elimina a todos para poder vincular a un equipo.
         </p>
-        <p className="text-sm">{project.owner?.givenName} {project.owner?.familyName} (creador del proyecto)</p>
-        {participants.map((participant) => (
-          <div key={participant._id} className="flex items-center justify-between gap-2">
-            <span className="text-sm">{participant.givenName} {participant.familyName}</span>
-            <Button type="button" variant="ghost" size="sm" disabled={locked || individualMutation.isPending || leaderMutation.isPending || participant._id === leaderId}
-              onClick={() => individualMutation.mutate({ userId: participant._id, selected: false })}>
-              Quitar
-            </Button>
-          </div>
-        ))}
+        <div className="divide-y rounded-md border">
+          <p className="px-3 py-2 text-sm">{project.owner?.givenName} {project.owner?.familyName} (creador del proyecto)</p>
+          {participants.map((participant) => (
+            <div key={participant._id} className="flex items-center justify-between gap-2 px-3 py-2">
+              <span className="text-sm">{participant.givenName} {participant.familyName}</span>
+              <Button type="button" variant="ghost" size="sm" disabled={locked || individualMutation.isPending || leaderMutation.isPending || participant._id === leaderId}
+                onClick={() => individualMutation.mutate({ userId: participant._id, selected: false })}>
+                Quitar
+              </Button>
+            </div>
+          ))}
+        </div>
         {locked ? (
           <p className="text-sm text-muted-foreground">Los participantes no se pueden modificar mientras el proyecto esté cerrado.</p>
         ) : (
@@ -202,12 +208,13 @@ export function ProjectMembers({ project }: { project: IProject }) {
   ).length;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-5">
       {leaderControl}
+      <Separator />
+      <h3 className="text-sm font-semibold">Integrantes del equipo</h3>
       <p className="text-sm text-muted-foreground">
-        Selecciona los integrantes con acceso al proyecto y que cuentan en las
-        métricas. El creador permanece seleccionado si pertenece al equipo.
-        Debe permanecer al menos un integrante seleccionado.
+        Selecciona a los miembros que participan en el desarrollo del proyecto (dichos miembros contarán con acceso al proyecto).
+        El creador y líder del proyecto permanecen seleccionados.
       </p>
       {locked && (
         <p className="text-sm text-muted-foreground">
@@ -225,9 +232,9 @@ export function ProjectMembers({ project }: { project: IProject }) {
           No hay integrantes activos.
         </p>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="divide-y rounded-md border">
           {members.map((membership) => (
-            <label key={membership._id} className="flex items-center gap-2">
+            <label key={membership._id} className="flex items-center gap-3 px-3 py-2">
               <Checkbox
                 checked={isOwnerMembership(membership) || !excluded.has(membership._id)}
                 disabled={locked || mutation.isPending || leaderMutation.isPending || isOwnerMembership(membership) || membership.user._id === leaderId}
