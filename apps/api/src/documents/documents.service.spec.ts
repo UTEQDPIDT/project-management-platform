@@ -250,16 +250,18 @@ describe('DocumentsService eligibility', () => {
   it.each([
     { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: false, expected: 'Líder de Proyecto', hours: 6 },
     { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: true, expected: 'Líder de Grupo de Investigación', hours: 6 },
-    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro de Grupo de Investigación', hours: 3 },
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro Desarrollador de Proyecto', hours: 3 },
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro Desarrollador de Proyecto', hours: 3 },
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'member', recipient: 'member', useTeamRoles: false, expected: 'Líder de Proyecto', hours: 6 },
     { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: true, expected: 'Líder de Grupo de Investigación', hours: 6 },
     { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'member', recipient: 'member', useTeamRoles: true, expected: 'Miembro de Grupo de Investigación', hours: 3 },
     { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: true, expected: 'Asesor de Proyecto', hours: 3 },
     { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'owner', projectLeader: 'owner', recipient: 'member', useTeamRoles: true, expected: 'Asesor de Proyecto', hours: 3 },
     { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: false, expected: 'Líder de Proyecto', hours: 6 },
-    { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Asesor de Proyecto', hours: 3 },
+    { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro Desarrollador de Proyecto', hours: 3 },
     { grade: TeamsGrade.SIN_GRADO, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: true, expected: 'Líder de equipo', hours: 6 },
     { grade: TeamsGrade.SIN_GRADO, teamLeader: 'owner', projectLeader: 'member', recipient: 'member', useTeamRoles: true, expected: 'Miembro de equipo', hours: 3 },
-    { grade: TeamsGrade.SIN_GRADO, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro de equipo', hours: 3 },
+    { grade: TeamsGrade.SIN_GRADO, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro Desarrollador de Proyecto', hours: 3 },
   ])('selects role using grade and mode: $grade, teamRoles=$useTeamRoles, $recipient', async ({ grade, teamLeader, projectLeader, recipient, useTeamRoles, expected, hours }) => {
     const ownerId = new Types.ObjectId(userId);
     const memberId = new Types.ObjectId();

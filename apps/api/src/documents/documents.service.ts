@@ -130,10 +130,10 @@ export class DocumentsService {
       (this.id(project.owner) === userId ||
         !(project.excludedTeamMemberships ?? []).some((excluded) => this.id(excluded) === this.id(membership._id))),
     );
-    if (team && isTeamMember && (useTeamRoles || projectLeaderId !== userId)) {
+    if (team && isTeamMember && useTeamRoles) {
       const leaderId = this.id(team.leader) ??
         this.id(team.memberships.find((membership) => membership.role === 'OWNER')?.user);
-      const isTeamLeader = useTeamRoles && leaderId === userId;
+      const isTeamLeader = leaderId === userId;
       const grade = team.grade ?? TeamsGrade.GRUPO_DE_INVESTIGACION;
       switch (grade) {
         case TeamsGrade.GRUPO_DE_INVESTIGACION:

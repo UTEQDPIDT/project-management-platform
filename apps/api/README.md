@@ -156,9 +156,8 @@ The optional **Usar roles del equipo** setting is saved with each document and
 used on refresh and DOCX download. When enabled, research groups use their
 designated leader or member role, student teams use **Asesor de Proyecto**, and
 teams without a grade use **Líder de equipo** or **Miembro de equipo**.
-When disabled, project leaders use **Líder de Proyecto**; individual
-participants use **Miembro Desarrollador de Proyecto**, and other team
-participants use the member/adviser role for their team's grade. If the
+When disabled, project leaders use **Líder de Proyecto** and other
+participants use **Miembro Desarrollador de Proyecto**. If the
 teacher is not an active selected team member or the project has no team, the
 project role is used. Legacy documents default to project roles when regenerated.
 Recommended hours default to 6 for project or selected team leaders and 3 for
