@@ -37,6 +37,9 @@ export class Recognition extends Document {
   @Prop({ type: String, enum: RecognitionType, default: RecognitionType.CONSTANCIA })
   recognitionType: RecognitionType;
 
+  @Prop({ type: Boolean, default: false })
+  useTeamRoles: boolean;
+
   @Prop({ default: '' })
   customUserName?: string;
 

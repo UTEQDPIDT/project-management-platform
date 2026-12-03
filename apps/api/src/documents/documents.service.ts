@@ -1,12 +1,11 @@
 import {BadRequestException, ConflictException, Injectable, Logger, NotFoundException,} from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { EntityType, ProjectStatus, ProjectValidation, RecognitionType, Status, UserRole, UserType } from '@repo/types';
+import { EntityType, ProjectStatus, ProjectValidation, RecognitionType, Status, TeamsGrade, UserRole, UserType } from '@repo/types';
 import { Connection, Model, mongo, Types } from 'mongoose';
 import { hasProjectCollaborationAccess } from '../common/security/project-collaboration.helper';
 import { Activity } from '../schemas/activities.schema';
 import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
-import { Team } from '../schemas/team.schema';
 import { Recognition } from './document.schema';
 import { CreateRecognitionDto, UpdateRecognitionDto } from './dto/recognition.dto';
 import { RecognitionContent, renderRecognition } from './recognition-pdf';
@@ -23,7 +22,6 @@ export class DocumentsService {
     @InjectModel(User.name) private readonly users: Model<User>,
     @InjectModel(Project.name) private readonly projects: Model<Project>,
     @InjectModel(Activity.name) private readonly activities: Model<Activity>,
-    @InjectModel(Team.name) private readonly teams: Model<Team>,
   ) {
     this.bucket = new mongo.GridFSBucket(connection.db, { bucketName: 'recognitions' });
   }
@@ -85,13 +83,14 @@ export class DocumentsService {
     folio: string;
     year: number;
     recognitionType: RecognitionType;
+    useTeamRoles?: boolean;
     customUserName?: string;
     customHours?: number;
     checkEligibility?: boolean;
   }) {
     const {
       userId, projectId, issuedAt, folio, year, recognitionType,
-      customUserName, customHours, checkEligibility = true,
+      customUserName, customHours, useTeamRoles = false, checkEligibility = true,
     } = params;
 
     this.validId(userId);
@@ -99,7 +98,7 @@ export class DocumentsService {
     const user = await this.users.findOne({ _id: userId, type: UserType.MAESTRO });
     if (!user) throw new NotFoundException('Docente no encontrado.');
     const project = await this.projects.findById(projectId)
-      .populate({ path: 'team', select: 'teamName memberships' })
+      .populate({ path: 'team', select: 'teamName memberships grade leader' })
       .populate('program')
       .populate('impactAreas prioritiesPND sustainableObjectives innovationLines innovationLinesSubcategories');
     if (!project) throw new NotFoundException('Proyecto no encontrado.');
@@ -122,22 +121,34 @@ export class DocumentsService {
       : this.id(project.leader);
     let userTeamMembership = projectLeaderId === userId
       ? 'Líder de Proyecto'
-      : 'Miembro desarrollador de proyecto';
+      : 'Miembro Desarrollador de Proyecto';
     let defaultHours = projectLeaderId === userId ? 6 : 3;
-    if (project.team && projectLeaderId !== userId) {
-      const team = await this.teams.findById(project.team);
-      const teamMember = team?.memberships?.find(
-        (m) => m.user?.toString() === userId || (m.user as any)?._id?.toString() === userId,
-      );
-      if (teamMember) {
-        const leaderId = this.id(team?.leader) ??
-          this.id(team?.memberships?.find((m) => m.role === 'OWNER')?.user);
-        const isLeader = leaderId === userId;
-        userTeamMembership = isLeader
-          ? 'Líder de Grupo de Investigación'
-          : 'Miembro de Grupo de Investigación';
-        defaultHours = isLeader ? 6 : 3;
+    const team = project.team;
+    const isTeamMember = team?.memberships?.some((membership) =>
+      this.id(membership.user) === userId &&
+      (membership.status == null || membership.status.trim().toUpperCase() === 'ACTIVE') &&
+      (this.id(project.owner) === userId ||
+        !(project.excludedTeamMemberships ?? []).some((excluded) => this.id(excluded) === this.id(membership._id))),
+    );
+    if (team && isTeamMember && (useTeamRoles || projectLeaderId !== userId)) {
+      const leaderId = this.id(team.leader) ??
+        this.id(team.memberships.find((membership) => membership.role === 'OWNER')?.user);
+      const isTeamLeader = useTeamRoles && leaderId === userId;
+      const grade = team.grade ?? TeamsGrade.GRUPO_DE_INVESTIGACION;
+      switch (grade) {
+        case TeamsGrade.GRUPO_DE_INVESTIGACION:
+          userTeamMembership = isTeamLeader ? 'Líder de Grupo de Investigación' : 'Miembro de Grupo de Investigación';
+          break;
+        case TeamsGrade.EQUIPO_DE_ESTUDIANTES:
+          userTeamMembership = 'Asesor de Proyecto';
+          break;
+        case TeamsGrade.SIN_GRADO:
+          userTeamMembership = isTeamLeader ? 'Líder de equipo' : 'Miembro de equipo';
+          break;
+        default:
+          throw new BadRequestException('El equipo tiene un grado no reconocido para la constancia.');
       }
+      defaultHours = isTeamLeader && grade !== TeamsGrade.EQUIPO_DE_ESTUDIANTES ? 6 : 3;
     }
 
     const activeTeamMembers = await this.getProjectParticipants(project);
@@ -195,9 +206,10 @@ export class DocumentsService {
     recognitionType: RecognitionType = RecognitionType.CONSTANCIA,
     customUserName?: string,
     customHours?: number,
+    useTeamRoles = false,
   ) {
     const { user, project, userName, content } = await this.buildContent({
-      userId, projectId, issuedAt, folio, year, recognitionType, customUserName, customHours,
+      userId, projectId, issuedAt, folio, year, recognitionType, customUserName, customHours, useTeamRoles,
     });
     const pdf = await renderRecognition(content);
     return { user, project, userName, pdf, recognitionType, customUserName, customHours };
@@ -217,6 +229,7 @@ export class DocumentsService {
       recognitionType: recognition.recognitionType || RecognitionType.CONSTANCIA,
       customUserName: recognition.customUserName,
       customHours: recognition.customHours,
+      useTeamRoles: recognition.useTeamRoles ?? false,
       checkEligibility: false, // downloading an existing document shouldn't fail if eligibility changed
     });
 
@@ -283,6 +296,7 @@ export class DocumentsService {
       recognitionType,
       dto.customUserName,
       dto.customHours,
+      dto.useTeamRoles ?? false,
     );
     const fileId = await this.upload(pdf);
     try {
@@ -300,6 +314,7 @@ export class DocumentsService {
         recognitionType,
         customUserName,
         customHours,
+        useTeamRoles: dto.useTeamRoles ?? false,
       });
     } catch (error) {
       await this.cleanup(fileId);
@@ -325,6 +340,7 @@ export class DocumentsService {
 
     const recognitionType = dto?.recognitionType || existing.recognitionType || RecognitionType.CONSTANCIA;
     const folio = dto?.folio ? dto.folio.toUpperCase() : existing.folio;
+    const useTeamRoles = dto?.useTeamRoles ?? existing.useTeamRoles ?? false;
 
     const { user, project, userName, pdf } = await this.prepare(
       existing.userId.toString(),
@@ -335,6 +351,7 @@ export class DocumentsService {
       recognitionType,
       dto?.customUserName || existing.customUserName,
       dto?.customHours || existing.customHours,
+      useTeamRoles,
     );
     const fileId = await this.upload(pdf);
     let updated: Recognition | null;
@@ -348,6 +365,7 @@ export class DocumentsService {
         projectName: project.name,
         fileId,
         recognitionType,
+        useTeamRoles,
       };
       if (dto) {
         updateData.folio = folio;

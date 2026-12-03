@@ -1,18 +1,19 @@
 import { BadRequestException } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import { ProjectStatus, ProjectValidation, Status, UserType } from '@repo/types';
+import { ProjectStatus, ProjectValidation, Status, TeamsGrade, UserType } from '@repo/types';
 import { Types } from 'mongoose';
 import { Writable } from 'node:stream';
 import { Activity } from '../schemas/activities.schema';
 import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
-import { Team } from '../schemas/team.schema';
 import { Recognition } from './document.schema';
 import { DocumentsService } from './documents.service';
 import { renderRecognition } from './recognition-pdf';
+import { renderRecognitionDocx } from './recognition-docx';
 
 jest.mock('./recognition-pdf', () => ({ renderRecognition: jest.fn() }));
+jest.mock('./recognition-docx', () => ({ renderRecognitionDocx: jest.fn() }));
 
 describe('DocumentsService eligibility', () => {
   const userId = '507f1f77bcf86cd799439011';
@@ -21,8 +22,7 @@ describe('DocumentsService eligibility', () => {
   const users = { findOne: jest.fn(), find: jest.fn() };
   const projects = { find: jest.fn(), findById: jest.fn() };
   const activities = { find: jest.fn() };
-  const recognitions = { findById: jest.fn(), findOneAndUpdate: jest.fn() };
-  const teams = { findById: jest.fn() };
+  const recognitions = { findById: jest.fn(), findOneAndUpdate: jest.fn(), create: jest.fn() };
   let service: DocumentsService;
 
   beforeEach(async () => {
@@ -37,7 +37,6 @@ describe('DocumentsService eligibility', () => {
         { provide: getModelToken(User.name), useValue: users },
         { provide: getModelToken(Project.name), useValue: projects },
         { provide: getModelToken(Activity.name), useValue: activities },
-        { provide: getModelToken(Team.name), useValue: teams },
       ],
     }).compile();
     service = module.get(DocumentsService);
@@ -109,7 +108,7 @@ describe('DocumentsService eligibility', () => {
 
       await service.refresh('507f1f77bcf86cd799439014');
       expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({
-        userTeamMembership: 'Miembro desarrollador de proyecto',
+        userTeamMembership: 'Miembro Desarrollador de Proyecto',
         activeTeamMembers: [
           { name: 'Luis Pérez', type: 'maestro' },
           { name: 'Ana López', type: 'maestro' },
@@ -220,7 +219,6 @@ describe('DocumentsService eligibility', () => {
       { _id: new Types.ObjectId(userId), givenName: 'Ana', familyName: 'López', type: UserType.MAESTRO },
       { _id: selectedId, givenName: 'Luis', familyName: 'Pérez', type: UserType.ESTUDIANTE },
     ]) });
-    teams.findById.mockResolvedValue(team);
     projects.findById.mockReturnValue({
       populate: jest.fn().mockReturnValue({
         populate: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue(project) }),
@@ -250,18 +248,26 @@ describe('DocumentsService eligibility', () => {
   });
 
   it.each([
-    { leader: undefined, projectLeader: undefined, recipient: 'owner', expected: 'Líder de Proyecto', hours: 6 },
-    { leader: 'member', projectLeader: undefined, recipient: 'owner', expected: 'Líder de Proyecto', hours: 6 },
-    { leader: 'member', projectLeader: undefined, recipient: 'member', expected: 'Líder de Grupo de Investigación', hours: 6 },
-    { leader: 'member', projectLeader: 'member', recipient: 'member', expected: 'Líder de Proyecto', hours: 6 },
-    { leader: 'member', projectLeader: 'member', recipient: 'owner', expected: 'Miembro de Grupo de Investigación', hours: 3 },
-  ])('uses project leadership before team roles: $recipient, $leader, $projectLeader', async ({ leader, projectLeader, recipient, expected, hours }) => {
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: false, expected: 'Líder de Proyecto', hours: 6 },
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: true, expected: 'Líder de Grupo de Investigación', hours: 6 },
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro de Grupo de Investigación', hours: 3 },
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: true, expected: 'Líder de Grupo de Investigación', hours: 6 },
+    { grade: TeamsGrade.GRUPO_DE_INVESTIGACION, teamLeader: 'owner', projectLeader: 'member', recipient: 'member', useTeamRoles: true, expected: 'Miembro de Grupo de Investigación', hours: 3 },
+    { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: true, expected: 'Asesor de Proyecto', hours: 3 },
+    { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'owner', projectLeader: 'owner', recipient: 'member', useTeamRoles: true, expected: 'Asesor de Proyecto', hours: 3 },
+    { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'owner', projectLeader: 'owner', recipient: 'owner', useTeamRoles: false, expected: 'Líder de Proyecto', hours: 6 },
+    { grade: TeamsGrade.EQUIPO_DE_ESTUDIANTES, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Asesor de Proyecto', hours: 3 },
+    { grade: TeamsGrade.SIN_GRADO, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: true, expected: 'Líder de equipo', hours: 6 },
+    { grade: TeamsGrade.SIN_GRADO, teamLeader: 'owner', projectLeader: 'member', recipient: 'member', useTeamRoles: true, expected: 'Miembro de equipo', hours: 3 },
+    { grade: TeamsGrade.SIN_GRADO, teamLeader: 'member', projectLeader: 'owner', recipient: 'member', useTeamRoles: false, expected: 'Miembro de equipo', hours: 3 },
+  ])('selects role using grade and mode: $grade, teamRoles=$useTeamRoles, $recipient', async ({ grade, teamLeader, projectLeader, recipient, useTeamRoles, expected, hours }) => {
     const ownerId = new Types.ObjectId(userId);
     const memberId = new Types.ObjectId();
     const recipientId = recipient === 'owner' ? ownerId : memberId;
     const team = {
       teamName: 'Equipo',
-      leader: leader === 'member' ? memberId : undefined,
+      grade,
+      leader: teamLeader === 'member' ? memberId : ownerId,
       memberships: [
         { _id: new Types.ObjectId(), user: ownerId, status: 'ACTIVE', role: 'OWNER' },
         { _id: new Types.ObjectId(), user: memberId, status: 'ACTIVE', role: 'MEMBER' },
@@ -271,7 +277,6 @@ describe('DocumentsService eligibility', () => {
     users.find.mockReturnValue({ select: () => Promise.resolve([
       { _id: recipientId, givenName: 'Ana', familyName: 'López', type: UserType.MAESTRO },
     ]) });
-    teams.findById.mockResolvedValue(team);
     projects.findById.mockReturnValue({
       populate: jest.fn().mockReturnValue({
         populate: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue({
@@ -285,7 +290,7 @@ describe('DocumentsService eligibility', () => {
     activities.find.mockReturnValue({ lean: () => Promise.resolve([]) });
     recognitions.findById.mockResolvedValue({
       userId: recipientId, projectId: new Types.ObjectId(projectId),
-      issuedAt: new Date(), folio: '123', year: 2025, fileId: new Types.ObjectId(),
+      issuedAt: new Date(), folio: '123', year: 2025, fileId: new Types.ObjectId(), useTeamRoles,
     });
     recognitions.findOneAndUpdate.mockResolvedValue({});
     jest.mocked(renderRecognition).mockResolvedValue(Buffer.from('%PDF'));
@@ -298,5 +303,95 @@ describe('DocumentsService eligibility', () => {
     expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({
       userTeamMembership: expected, customHours: hours,
     }));
+  });
+
+  describe('persisted role mode', () => {
+    const id = '507f1f77bcf86cd799439014';
+    const ownerId = new Types.ObjectId(userId);
+    const team = {
+      teamName: 'Equipo', grade: TeamsGrade.GRUPO_DE_INVESTIGACION, leader: ownerId,
+      memberships: [{ _id: new Types.ObjectId(), user: ownerId, status: 'ACTIVE', role: 'OWNER' }],
+    };
+    const existing = {
+      userId: ownerId, projectId: new Types.ObjectId(projectId), issuedAt: new Date(),
+      folio: '123', year: 2025, fileId: new Types.ObjectId(), useTeamRoles: true,
+    };
+
+    beforeEach(() => {
+      users.findOne.mockResolvedValue({ _id: ownerId, givenName: 'Ana', familyName: 'López' });
+      users.find.mockReturnValue({ select: () => Promise.resolve([]) });
+      projects.findById.mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue({
+            _id: new Types.ObjectId(projectId), owner: ownerId, team,
+            validationStatus: ProjectValidation.FIRST_VALIDATION,
+            name: 'Proyecto', objective: 'Objetivo', status: ProjectStatus.IN_PROGRESS,
+          }) }),
+        }),
+      });
+      activities.find.mockReturnValue({ lean: () => Promise.resolve([]) });
+      recognitions.findById.mockResolvedValue(existing);
+      recognitions.findOneAndUpdate.mockResolvedValue({});
+      recognitions.create.mockResolvedValue({});
+      jest.mocked(renderRecognition).mockResolvedValue(Buffer.from('%PDF'));
+      jest.mocked(renderRecognitionDocx).mockResolvedValue(Buffer.from('docx'));
+      const stream = Object.assign(new Writable({ write(_chunk, _encoding, callback) { callback(); } }), { id: new Types.ObjectId() });
+      Object.defineProperty(service, 'bucket', { value: {
+        openUploadStream: jest.fn().mockReturnValue(stream), delete: jest.fn().mockResolvedValue(undefined),
+      } });
+    });
+
+    it('saves the chosen mode when issuing a document', async () => {
+      await service.create({ userId, projectId, folio: '123', useTeamRoles: true });
+      expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({ userTeamMembership: 'Líder de Grupo de Investigación' }));
+      expect(recognitions.create).toHaveBeenCalledWith(expect.objectContaining({ useTeamRoles: true }));
+    });
+
+    it('defaults new and legacy documents to project roles', async () => {
+      await service.create({ userId, projectId, folio: '123' });
+      expect(renderRecognition).toHaveBeenLastCalledWith(expect.objectContaining({ userTeamMembership: 'Líder de Proyecto' }));
+      expect(recognitions.create).toHaveBeenCalledWith(expect.objectContaining({ useTeamRoles: false }));
+      recognitions.findById.mockResolvedValue({ ...existing, useTeamRoles: undefined });
+      await service.getFileDocx(id);
+      expect(renderRecognitionDocx).toHaveBeenCalledWith(expect.objectContaining({ userTeamMembership: 'Líder de Proyecto' }));
+    });
+
+    it('persists an explicit false on edit and uses project roles', async () => {
+      await service.update(id, { useTeamRoles: false });
+      expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({ userTeamMembership: 'Líder de Proyecto' }));
+      expect(recognitions.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.any(Object), expect.objectContaining({ useTeamRoles: false }), { new: true },
+      );
+    });
+
+    it('retains the chosen mode when refreshing and downloading DOCX', async () => {
+      await service.refresh(id);
+      expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({ userTeamMembership: 'Líder de Grupo de Investigación' }));
+      expect(recognitions.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.any(Object), expect.objectContaining({ useTeamRoles: true }), { new: true },
+      );
+      await service.getFileDocx(id);
+      expect(renderRecognitionDocx).toHaveBeenCalledWith(expect.objectContaining({ userTeamMembership: 'Líder de Grupo de Investigación' }));
+    });
+
+    it.each([
+      { team: undefined, description: 'no team' },
+      { team: { ...team, memberships: [] }, description: 'owner outside the team' },
+      { team: { ...team, memberships: [{ ...team.memberships[0], status: 'PENDING' }] }, description: 'inactive membership' },
+    ])('falls back to project roles with $description', async ({ team: projectTeam }) => {
+      projects.findById.mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue({
+            _id: new Types.ObjectId(projectId), owner: ownerId, team: projectTeam,
+            validationStatus: ProjectValidation.FIRST_VALIDATION,
+            name: 'Proyecto', objective: 'Objetivo', status: ProjectStatus.IN_PROGRESS,
+          }) }),
+        }),
+      });
+      await service.refresh(id);
+      expect(renderRecognition).toHaveBeenCalledWith(expect.objectContaining({
+        userTeamMembership: 'Líder de Proyecto', customHours: 6,
+      }));
+    });
   });
 });

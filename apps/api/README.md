@@ -152,8 +152,17 @@ in the `recognitions` GridFS bucket.
 The project table lists active team members selected for that project, rather
 than every member of the team. The project owner's active membership remains
 selected even if an older exclusion record exists.
-The project leader role takes precedence; otherwise, the team role and default
-recommended hours use the designated team leader.
+The optional **Usar roles del equipo** setting is saved with each document and
+used on refresh and DOCX download. When enabled, research groups use their
+designated leader or member role, student teams use **Asesor de Proyecto**, and
+teams without a grade use **Líder de equipo** or **Miembro de equipo**.
+When disabled, project leaders use **Líder de Proyecto**; individual
+participants use **Miembro Desarrollador de Proyecto**, and other team
+participants use the member/adviser role for their team's grade. If the
+teacher is not an active selected team member or the project has no team, the
+project role is used. Legacy documents default to project roles when regenerated.
+Recommended hours default to 6 for project or selected team leaders and 3 for
+members and advisers, unless manually specified.
 Changing a leader does not alter an already stored PDF until it is refreshed;
 the editable DOCX is generated from current data when downloaded.
 

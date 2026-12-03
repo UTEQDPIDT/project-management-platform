@@ -30,6 +30,7 @@ type Recognition = {
   year: number;
   issuedAt: string;
   recognitionType?: 'constancia' | 'recomendacion';
+  useTeamRoles?: boolean;
 };
 type Teacher = { _id: string; givenName: string; familyName: string; email: string };
 type Project = { _id: string; name: string };
@@ -66,6 +67,7 @@ export default function ConstanciasPage() {
   const [useCustomUserName, setUseCustomUserName] = useState(false);
   const [customHours, setCustomHours] = useState('1');
   const [useCustomHours, setUseCustomHours] = useState(false);
+  const [useTeamRoles, setUseTeamRoles] = useState(false);
   const [preview, setPreview] = useState<Recognition | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -92,6 +94,7 @@ export default function ConstanciasPage() {
       projectId,
       folio,
       recognitionType,
+      useTeamRoles,
       customUserName: useCustomUserName ? customUserName : undefined,
       customHours: useCustomHours && recognitionType === 'recomendacion' ? parseInt(customHours, 10) : undefined,
     }),
@@ -123,6 +126,7 @@ export default function ConstanciasPage() {
     mutationFn: async (id: string) => api.patch(`/documents/${id}`, {
       folio,
       recognitionType,
+      useTeamRoles,
       customUserName: useCustomUserName ? customUserName : undefined,
       customHours: useCustomHours && recognitionType === 'recomendacion' ? parseInt(customHours, 10) : undefined,
     }),
@@ -150,6 +154,7 @@ export default function ConstanciasPage() {
     setUseCustomUserName(false);
     setCustomHours('1');
     setUseCustomHours(false);
+    setUseTeamRoles(false);
     setOpen(true);
   };
   const closePreview = () => {
@@ -167,6 +172,7 @@ export default function ConstanciasPage() {
     setUseCustomUserName(false);
     setCustomHours('1');
     setUseCustomHours(false);
+    setUseTeamRoles(recognition.useTeamRoles ?? false);
     setEditing(recognition);
   };
   const openPreview = async (recognition: Recognition) => {
@@ -343,7 +349,7 @@ export default function ConstanciasPage() {
         onDownload={() => { if (preview && previewUrl) downloadBlob(previewUrl, recognitionFileName(preview)); }}
       />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="grid-cols-1">
+        <DialogContent className="grid-cols-1 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Crear documento</DialogTitle>
             <DialogDescription>Selecciona un docente, un proyecto elegible, el tipo de documento y escribe el folio.</DialogDescription>
@@ -377,6 +383,13 @@ export default function ConstanciasPage() {
               </Select>
               {projects.isError && <p role="alert">No se pudieron cargar los proyectos.</p>}
               {userId && projects.data?.length === 0 && <p>No hay proyectos elegibles para este docente.</p>}
+            </div>
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex items-center gap-2">
+                <Checkbox id="use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
+                <Label htmlFor="use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
+              </div>
+              <p className="text-sm text-muted-foreground">Sin esta opción, el líder de proyecto conserva ese rol y los demás integrantes usan el rol de miembro o asesor según el tipo de equipo. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
@@ -436,7 +449,7 @@ export default function ConstanciasPage() {
         </DialogContent>
       </Dialog>
       <Dialog open={Boolean(editing)} onOpenChange={(isOpen) => { if (!isOpen && !update.isPending) setEditing(null); }}>
-        <DialogContent className="grid-cols-1">
+        <DialogContent className="grid-cols-1 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Modificar datos</DialogTitle>
             <DialogDescription>Puedes cambiar el tipo de documento, el folio y las opciones personalizadas.</DialogDescription>
@@ -451,6 +464,13 @@ export default function ConstanciasPage() {
                   <SelectItem value="recomendacion">Recomendación de horas</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex items-center gap-2">
+                <Checkbox id="edit-use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
+                <Label htmlFor="edit-use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
+              </div>
+              <p className="text-sm text-muted-foreground">Sin esta opción, el líder de proyecto conserva ese rol y los demás integrantes usan el rol de miembro o asesor según el tipo de equipo. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
