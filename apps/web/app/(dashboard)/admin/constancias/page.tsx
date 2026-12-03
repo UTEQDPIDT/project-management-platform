@@ -26,6 +26,8 @@ type Recognition = {
   userName: string;
   userEmail: string;
   userAvatarUrl?: string;
+  projectName: string;
+  hasTeam: boolean | null;
   folio: string;
   year: number;
   issuedAt: string;
@@ -255,7 +257,7 @@ export default function ConstanciasPage() {
   const columns: ColumnDef<Recognition>[] = [
     {
       id: 'search',
-      accessorFn: (row) => `${row.userName} ${row.userEmail} ${row.folio} ${row.folio}/${row.year}`,
+      accessorFn: (row) => `${row.userName} ${row.userEmail} ${row.projectName} ${row.folio} ${row.folio}/${row.year}`,
       header: 'Buscar',
       filterFn: fuzzyFilter,
       meta: { className: 'hidden' },
@@ -269,6 +271,20 @@ export default function ConstanciasPage() {
         const recognition = row.original;
         return <ProfileInfo size="sm" givenName={recognition.userName} email={recognition.userEmail} avatarUrl={recognition.userAvatarUrl} />;
       },
+    },
+    {
+      accessorKey: 'projectName',
+      header: 'Proyecto',
+      cell: ({ row }) => (
+        <div className="w-64 max-w-64 overflow-x-auto whitespace-nowrap" tabIndex={0} title={row.original.projectName}>
+          {row.original.projectName}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'hasTeam',
+      header: '¿Tiene equipo?',
+      cell: ({ row }) => row.original.hasTeam === null ? 'No disponible' : row.original.hasTeam ? 'Sí' : 'No',
     },
     {
       accessorKey: 'issuedAt',

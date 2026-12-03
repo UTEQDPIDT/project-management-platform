@@ -60,8 +60,16 @@ export class DocumentsService {
       .map((project) => ({ _id: project._id, name: project.name }));
   }
 
-  list() {
-    return this.recognitions.find().select('-fileId').sort({ issuedAt: -1 }).lean();
+  async list() {
+    const recognitions = await this.recognitions.find().select('-fileId').sort({ issuedAt: -1 }).lean();
+    const projectIds = [...new Set(recognitions.map((recognition) => recognition.projectId.toString()))];
+    if (projectIds.length === 0) return [];
+    const projects = await this.projects.find({ _id: { $in: projectIds } }).select('team').lean();
+    const projectTeams = new Map(projects.map((project) => [project._id.toString(), Boolean(project.team)]));
+    return recognitions.map((recognition) => ({
+      ...recognition,
+      hasTeam: projectTeams.get(recognition.projectId.toString()) ?? null,
+    }));
   }
 
   async getFile(id: string): Promise<Buffer> {

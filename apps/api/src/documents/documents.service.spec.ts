@@ -22,7 +22,7 @@ describe('DocumentsService eligibility', () => {
   const users = { findOne: jest.fn(), find: jest.fn() };
   const projects = { find: jest.fn(), findById: jest.fn() };
   const activities = { find: jest.fn() };
-  const recognitions = { findById: jest.fn(), findOneAndUpdate: jest.fn(), create: jest.fn() };
+  const recognitions = { find: jest.fn(), findById: jest.fn(), findOneAndUpdate: jest.fn(), create: jest.fn() };
   let service: DocumentsService;
 
   beforeEach(async () => {
@@ -40,6 +40,37 @@ describe('DocumentsService eligibility', () => {
       ],
     }).compile();
     service = module.get(DocumentsService);
+  });
+
+  it('lists current team status for each recognition, including deleted projects', async () => {
+    const withTeam = new Types.ObjectId();
+    const withoutTeam = new Types.ObjectId();
+    const deleted = new Types.ObjectId();
+    const records = [
+      { projectId: withTeam, projectName: 'Con equipo' },
+      { projectId: withoutTeam, projectName: 'Sin equipo' },
+      { projectId: deleted, projectName: 'Proyecto eliminado' },
+      { projectId: withTeam, projectName: 'Otra constancia' },
+    ];
+    recognitions.find.mockReturnValue({
+      select: () => ({ sort: () => ({ lean: () => Promise.resolve(records) }) }),
+    });
+    projects.find.mockReturnValue({
+      select: () => ({ lean: () => Promise.resolve([
+        { _id: withTeam, team: new Types.ObjectId() },
+        { _id: withoutTeam, team: null },
+      ]) }),
+    });
+
+    await expect(service.list()).resolves.toEqual([
+      { ...records[0], hasTeam: true },
+      { ...records[1], hasTeam: false },
+      { ...records[2], hasTeam: null },
+      { ...records[3], hasTeam: true },
+    ]);
+    expect(projects.find).toHaveBeenCalledWith({
+      _id: { $in: [withTeam.toString(), withoutTeam.toString(), deleted.toString()] },
+    });
   });
 
   it('lists owned or active selected team projects, excluding other memberships', async () => {

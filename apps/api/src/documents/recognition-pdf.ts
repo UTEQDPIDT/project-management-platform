@@ -414,7 +414,7 @@ function renderProjectTable(doc: PDFKit.PDFDocument, content: RecognitionContent
     ['Área del Conocimiento', content.lines.join(', ') || 'No especificadas'],
     ['LIIADTs Asociadas', content.subcategories.join(', ') || 'No especificadas'],
     ['Grupo de investigación', content.team || '-'],
-    ['Miembros del Grupo de Investigación que participan en el proyecto', 
+    ['Miembros desarrolladores',
       content.activeTeamMembers.length > 0 
         ? content.activeTeamMembers.map(m => `• ${m.name} (${m.type})`).join('\n')
         : '-'],

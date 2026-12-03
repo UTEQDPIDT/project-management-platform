@@ -149,6 +149,8 @@ unique per issuance year. Refreshing replaces the stored PDF using the current
 project and activity data while retaining the same teacher, project, folio, and
 issuance date. The teacher and project must still be eligible. PDFs are stored
 in the `recognitions` GridFS bucket.
+The documents dashboard shows the recorded project name and whether the project
+currently has a linked team. If the project was deleted, team status is unavailable.
 The project table lists active team members selected for that project, rather
 than every member of the team. The project owner's active membership remains
 selected even if an older exclusion record exists.
