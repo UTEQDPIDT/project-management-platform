@@ -137,6 +137,7 @@ describe('recognition PDF', () => {
     }));
     expect(runs.find((run) => run.text === 'María')?.font).toBe('Arimo-Bold');
     expect(runs.some((run) => run.text.includes('• María Peña'))).toBe(true);
+    expect(runs.map((run) => run.text).join(' ')).toContain('Miembros desarrolladores');
     expect(runs.find((run) => run.text === '6')?.font).toBe('Arimo-Bold');
     expect(runs.find((run) => run.text === 'horas')?.font).toBe('Arimo-Regular');
   });

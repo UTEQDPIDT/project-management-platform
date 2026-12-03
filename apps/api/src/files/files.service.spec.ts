@@ -204,6 +204,17 @@ describe('FilesService', () => {
     expect(fileModelMock.findByIdAndDelete).not.toHaveBeenCalled();
   });
 
+  it('allows an individual participant to read a project file', async () => {
+    const file = { _id: 'f1', owner: 'other', entityId: 'project-1', entityType: EntityType.PROJECT };
+    fileModelMock.findById.mockResolvedValue(file);
+    projectModelMock.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        populate: jest.fn().mockResolvedValue({ owner: 'owner', individualParticipants: ['member'] }),
+      }),
+    });
+    await expect(service.getFileMetadataForActor('f1', 'member', UserRole.USER)).resolves.toEqual(file);
+  });
+
   it('should allow admin to delete any file', async () => {
     fileModelMock.findById.mockResolvedValue({
       _id: 'f1',

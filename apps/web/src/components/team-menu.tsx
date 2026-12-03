@@ -31,11 +31,11 @@ import { UserRole } from '@repo/types';
 export function TeamMenu({
   teamId,
   name,
-  isOwner = false,
+  canManage = false,
 }: {
   teamId: string;
   name: string;
-  isOwner?: boolean;
+  canManage?: boolean;
 }) {
   const deleteTeam = useDeleteTeam();
   const router = useRouter();
@@ -52,7 +52,7 @@ export function TeamMenu({
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>Acciones</DropdownMenuLabel>
         <DropdownMenuGroup>
-          {(user.role === UserRole.ADMIN || isOwner) && (
+          {(user.role === UserRole.ADMIN || canManage) && (
             <>
               <DropdownMenuItem asChild>
                 <Link href={`${baseUrl}/equipos/${teamId}/editar`}>

@@ -115,6 +115,10 @@ export class Project extends Document {
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true })
   owner: User;
 
+  @ApiPropertyOptional({ description: 'Usuario designado como líder del proyecto.', nullable: true })
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'User' })
+  leader?: mongoose.Types.ObjectId | null;
+
   @ApiPropertyOptional({
     description: 'Equipo que trabaja en el proyecto.',
   })
@@ -123,6 +127,9 @@ export class Project extends Document {
 
   @Prop({ type: [mongoose.Schema.Types.ObjectId], default: [] })
   excludedTeamMemberships: mongoose.Types.ObjectId[];
+
+  @Prop({ type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: [] })
+  individualParticipants: User[];
 
   @ApiPropertyOptional({
     description: 'Otros proyectos relacionados o previos al proyecto.',

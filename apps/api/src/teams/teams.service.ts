@@ -7,10 +7,11 @@ import {
 } from '@nestjs/common';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { UpdateTeamDto } from './dto/update-team.dto';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Team } from '../schemas/team.schema';
 import { User } from '../schemas/user.schema';
-import { Model } from 'mongoose';
+import { Connection, Model, Types } from 'mongoose';
+import { Project } from '../schemas/project.schema';
 import { UserRole } from '@repo/types';
 import { AccessDeniedException } from '../common/security/access-denied.exception';
 import { AccessDeniedReason } from '../common/security/access-denied-reason.enum';
@@ -20,10 +21,15 @@ export class TeamsService {
   constructor(
     @InjectModel(Team.name) private teamModel: Model<Team>,
     @InjectModel(User.name) private userModel: Model<User>,
+    @InjectModel(Project.name) private projectModel: Model<Project>,
+    @InjectConnection() private connection: Connection,
   ) {}
 
   private readonly minimumMembersMessage =
     'El equipo debe tener al menos 3 integrantes activos, incluido el líder.';
+
+  private readonly leaderRemovalMessage =
+    'Selecciona otro líder antes de retirar o cambiar el rol del líder actual.';
 
   private memberRemovalGuard(userId: string) {
     const activeMembers = {
@@ -125,6 +131,7 @@ export class TeamsService {
     teamId: string,
     userIds: string[],
     role: 'MEMBER' | 'COLLABORATOR',
+    actor?: { id: string; role: UserRole },
   ) {
     const team = await this.teamModel.findById(teamId);
     if (!team) throw new NotFoundException();
@@ -161,9 +168,10 @@ export class TeamsService {
         const result = await this.teamModel.updateOne(
           {
             _id: teamId,
+            ...this.managementFilter(actor),
             memberships: { $elemMatch: { user: userId, role: { $ne: 'OWNER' } } },
             ...(role === 'COLLABORATOR'
-              ? { $expr: this.memberRemovalGuard(userId) }
+              ? { $expr: this.memberRemovalGuard(userId), leader: { $ne: userId } }
               : {}),
           },
           {
@@ -174,9 +182,16 @@ export class TeamsService {
           },
         );
         if (result.matchedCount === 0) {
+          if (actor) await this.ensureCanManageTeam(teamId, actor.id, actor.role);
+          if (role === 'COLLABORATOR') {
+            const currentTeam = await this.teamModel.findById(teamId).select('leader');
+            if (this.toId(currentTeam?.leader) === userId.toLowerCase()) {
+              throw new BadRequestException(this.leaderRemovalMessage);
+            }
+          }
           throw new BadRequestException(
             existingMembership.role === 'OWNER'
-              ? 'No se puede cambiar el rol del líder del equipo.'
+              ? 'No se puede cambiar el rol del creador del equipo.'
               : this.minimumMembersMessage,
           );
         }
@@ -184,9 +199,13 @@ export class TeamsService {
     }
 
     if (membershipsToInsert.length > 0) {
-      await this.teamModel.findByIdAndUpdate(teamId, {
+      const updated = await this.teamModel.findOneAndUpdate({ _id: teamId, ...this.managementFilter(actor) }, {
         $push: { memberships: { $each: membershipsToInsert } },
       });
+      if (!updated) {
+        if (actor) await this.ensureCanManageTeam(teamId, actor.id, actor.role);
+        throw new ConflictException('El equipo cambió; vuelve a cargarlo e inténtalo de nuevo.');
+      }
     }
   }
 
@@ -197,8 +216,9 @@ export class TeamsService {
           user: userId,
           $or: [
             { status: 'ACTIVE' },
-            { status: { $regex: /^active$/i } },
+            { status: { $regex: /^\s*active\s*$/i } },
             { status: { $exists: false } },
+            { status: null },
           ],
         },
       },
@@ -225,13 +245,32 @@ export class TeamsService {
     );
   }
 
-  private isOwner(team: Team, userId: string): boolean {
+  private canManage(team: Pick<Team, 'memberships' | 'leader'>, userId: string): boolean {
     return team.memberships.some(
       (membership) =>
         this.toId(membership.user) === userId &&
-        membership.role === 'OWNER' &&
+        (membership.role === 'OWNER' ||
+          (membership.role === 'MEMBER' && this.toId(team.leader) === userId)) &&
         this.isActiveMembershipStatus(membership.status),
     );
+  }
+
+  private managementFilter(actor?: { id: string; role: UserRole }): Record<string, unknown> {
+    if (!actor || actor.role === UserRole.ADMIN) return {};
+    const activeStatus = [
+      { status: { $regex: /^\s*active\s*$/i } },
+      { status: { $exists: false } },
+      { status: null },
+    ];
+    return {
+      $or: [
+        { memberships: { $elemMatch: { user: actor.id, role: 'OWNER', $or: activeStatus } } },
+        {
+          leader: actor.id,
+          memberships: { $elemMatch: { user: actor.id, role: 'MEMBER', $or: activeStatus } },
+        },
+      ],
+    };
   }
 
   private async ensureCanManageTeam(
@@ -239,19 +278,19 @@ export class TeamsService {
     actorId: string,
     actorRole: UserRole,
   ): Promise<Team> {
-    const team = await this.teamModel.findById(teamId).select('memberships isPrivate');
+    const team = await this.teamModel.findById(teamId).select('memberships isPrivate leader');
 
     if (!team) {
       throw new NotFoundException(`Team with ID: ${teamId} not found`);
     }
 
-    if (actorRole === UserRole.ADMIN || this.isOwner(team, actorId)) {
+    if (actorRole === UserRole.ADMIN || this.canManage(team, actorId)) {
       return team;
     }
 
     throw new AccessDeniedException({
       reason: AccessDeniedReason.TEAM_MANAGE_FORBIDDEN,
-      message: 'Only team owners or admin users can manage this team.',
+      message: 'Only the team creator, current leader or an admin can manage this team.',
       resourceType: 'team',
       resourceId: teamId,
       actorId,
@@ -280,16 +319,7 @@ export class TeamsService {
 
     const isAssignedMember = await this.teamModel.exists({
       _id: teamId,
-      memberships: {
-        $elemMatch: {
-          user: actorId,
-          $or: [
-            { status: 'ACTIVE' },
-            { status: { $regex: /^active$/i } },
-            { status: { $exists: false } },
-          ],
-        },
-      },
+      ...this.activeMembershipFilter(actorId),
     });
 
     if (isAssignedMember) {
@@ -357,6 +387,7 @@ export class TeamsService {
       const teamData = {
         ...createTeamDto,
         memberships,
+        leader: userId,
       };
 
       // Remove members/collaborators from top-level dto before saving
@@ -456,7 +487,7 @@ export class TeamsService {
     try {
       const existingTeam = await this.teamModel
         .findById(id)
-        .select('memberships')
+        .select('memberships leader')
         .lean()
         .exec();
 
@@ -464,22 +495,18 @@ export class TeamsService {
         throw new NotFoundException(`Team with ID: ${id} not found`);
       }
 
-      const isOwner = existingTeam.memberships.some(
-        (membership) =>
-          this.toId(membership.user) === userId &&
-          membership.role === 'OWNER' &&
-          this.isActiveMembershipStatus(membership.status),
-      );
-
       const isAdmin = userRole === UserRole.ADMIN;
 
-      if (!isOwner && !isAdmin) {
-        throw new ForbiddenException('Only team owners or admin users can edit this team.');
+      if (!this.canManage(existingTeam, userId) && !isAdmin) {
+        throw new ForbiddenException('Only the team creator, current leader or an admin can edit this team.');
       }
 
       const { members = [], collaborators = [], ...teamData } = updateTeamDto;
       const memberIds = [...new Set(members.map((memberId) => memberId.toLowerCase()))];
       const collaboratorIds = [...new Set(collaborators.map((memberId) => memberId.toLowerCase()))];
+      if (collaboratorIds.includes(this.toId(existingTeam.leader) ?? '')) {
+        throw new BadRequestException(this.leaderRemovalMessage);
+      }
       const memberships: Array<Record<string, unknown>> = existingTeam.memberships.map(
         (membership) => ({ ...membership }),
       );
@@ -503,7 +530,7 @@ export class TeamsService {
           const membership = memberships.find((entry) => this.toId(entry.user) === memberId);
           if (membership) {
             if (membership.role === 'OWNER') {
-              throw new BadRequestException('No se puede cambiar el rol del líder del equipo.');
+              throw new BadRequestException('No se puede cambiar el rol del creador del equipo.');
             }
             membership.role = role;
             membership.status = 'ACTIVE';
@@ -530,6 +557,7 @@ export class TeamsService {
       const updatedTeam = await this.teamModel.findOneAndUpdate(
         {
           _id: id,
+          leader: existingTeam.leader ?? null,
           $expr: { $eq: ['$memberships', { $literal: existingTeam.memberships }] },
         },
         { $set: { ...teamData, memberships } },
@@ -553,10 +581,40 @@ export class TeamsService {
     }
   }
 
-  async addCollaborators(teamId: string, userIds: string[]) {
-    await this.upsertMemberships(teamId, userIds, 'COLLABORATOR');
+  async addCollaborators(teamId: string, userIds: string[], actor?: { id: string; role: UserRole }) {
+    await this.upsertMemberships(teamId, userIds, 'COLLABORATOR', actor);
 
     return { id: teamId, message: 'Collaborators added successfully' };
+  }
+
+  async updateLeader(teamId: string, userId: string, actorId: string, actorRole: UserRole) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new BadRequestException('Identificador de usuario inválido.');
+    }
+    await this.ensureCanManageTeam(teamId, actorId, actorRole);
+    const result = await this.teamModel.updateOne(
+      {
+        _id: teamId,
+        ...this.managementFilter({ id: actorId, role: actorRole }),
+        memberships: {
+          $elemMatch: {
+            user: userId,
+            role: { $in: ['OWNER', 'MEMBER'] },
+            $or: [
+              { status: { $regex: /^\s*active\s*$/i } },
+              { status: { $exists: false } },
+              { status: null },
+            ],
+          },
+        },
+      },
+      { $set: { leader: userId } },
+    );
+    if (result.matchedCount === 0) {
+      await this.ensureCanManageTeam(teamId, actorId, actorRole);
+      throw new BadRequestException('El líder debe ser un integrante activo del equipo.');
+    }
+    return { id: teamId, leader: userId };
   }
 
   async addCollaboratorsAsActor(
@@ -567,11 +625,11 @@ export class TeamsService {
   ) {
     await this.ensureCanManageTeam(teamId, actorId, actorRole);
 
-    return this.addCollaborators(teamId, userIds);
+    return this.addCollaborators(teamId, userIds, { id: actorId, role: actorRole });
   }
 
-  async addMembers(teamId: string, userIds: string[]) {
-    await this.upsertMemberships(teamId, userIds, 'MEMBER');
+  async addMembers(teamId: string, userIds: string[], actor?: { id: string; role: UserRole }) {
+    await this.upsertMemberships(teamId, userIds, 'MEMBER', actor);
 
     return { id: teamId, message: 'Members added successfully' };
   }
@@ -584,7 +642,7 @@ export class TeamsService {
   ) {
     await this.ensureCanManageTeam(teamId, actorId, actorRole);
 
-    return this.addMembers(teamId, userIds);
+    return this.addMembers(teamId, userIds, { id: actorId, role: actorRole });
   }
 
   async sendTeamRequest(teamId: string, userId: string) {
@@ -623,6 +681,7 @@ export class TeamsService {
     const result = await this.teamModel.findOneAndUpdate(
       {
         _id: teamId,
+        ...this.managementFilter({ id: actorId, role: actorRole }),
         memberships: {
           $elemMatch: {
             user: userId,
@@ -638,6 +697,7 @@ export class TeamsService {
     );
 
     if (!result) {
+      await this.ensureCanManageTeam(teamId, actorId, actorRole);
       throw new NotFoundException('Pending request not found');
     }
 
@@ -652,7 +712,10 @@ export class TeamsService {
   ) {
     await this.ensureCanManageTeam(teamId, actorId, actorRole);
 
-    await this.teamModel.findByIdAndUpdate(teamId, {
+    const result = await this.teamModel.findOneAndUpdate({
+      _id: teamId,
+      ...this.managementFilter({ id: actorId, role: actorRole }),
+    }, {
       $pull: {
         memberships: {
           user: userId,
@@ -660,6 +723,11 @@ export class TeamsService {
         },
       },
     });
+
+    if (!result) {
+      await this.ensureCanManageTeam(teamId, actorId, actorRole);
+      throw new ConflictException('El equipo cambió; vuelve a cargarlo e inténtalo de nuevo.');
+    }
 
     return { id: teamId, message: 'Team request rejected successfully' };
   }
@@ -672,22 +740,47 @@ export class TeamsService {
   ) {
     await this.ensureCanManageTeam(teamId, actorId, actorRole);
 
-    const result = await this.teamModel.updateOne({
-      _id: teamId,
-      $expr: this.memberRemovalGuard(userId),
-    }, {
-      $pull: {
-        memberships: {
-          user: userId,
-          role: 'MEMBER',
-        },
-      },
-    });
-    if (result.matchedCount === 0) {
-      throw new BadRequestException(this.minimumMembersMessage);
-    }
-
+    await this.removeProjectParticipantFromTeam(teamId, userId, actorId, actorRole, 'MEMBER');
     return { id: teamId, message: 'Member removed successfully' };
+  }
+
+  private async removeProjectParticipantFromTeam(
+    teamId: string, userId: string, actorId: string, actorRole: UserRole,
+    role: 'MEMBER' | 'COLLABORATOR',
+  ) {
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const result = await this.teamModel.updateOne({
+          _id: teamId,
+          ...this.managementFilter({ id: actorId, role: actorRole }),
+          ...(role === 'MEMBER' ? {
+            leader: { $ne: userId },
+            $expr: this.memberRemovalGuard(userId),
+          } : {}),
+        }, {
+          $pull: { memberships: { user: userId, role } },
+          $inc: { projectLeadershipRevision: 1 },
+        }, { session });
+        if (result.matchedCount === 0) {
+          await this.ensureCanManageTeam(teamId, actorId, actorRole);
+          const currentTeam = await this.teamModel.findById(teamId).select('leader').session(session);
+          if (role === 'MEMBER' && this.toId(currentTeam?.leader) === userId.toLowerCase()) {
+            throw new BadRequestException(this.leaderRemovalMessage);
+          }
+          throw new BadRequestException(this.minimumMembersMessage);
+        }
+        const leadingProject = await this.projectModel.exists({
+          team: teamId,
+          $or: [{ leader: userId }, { leader: { $exists: false }, owner: userId }],
+        }).session(session);
+        if (leadingProject) {
+          throw new BadRequestException('Cambia o desasigna al líder de los proyectos vinculados antes de retirar a este integrante.');
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
   }
 
   async removeCollaborator(
@@ -698,15 +791,7 @@ export class TeamsService {
   ) {
     await this.ensureCanManageTeam(teamId, actorId, actorRole);
 
-    await this.teamModel.findByIdAndUpdate(teamId, {
-      $pull: {
-        memberships: {
-          user: userId,
-          role: 'COLLABORATOR',
-        },
-      },
-    });
-
+    await this.removeProjectParticipantFromTeam(teamId, userId, actorId, actorRole, 'COLLABORATOR');
     return { id: teamId, message: 'Collaborator removed successfully' };
   }
 
@@ -717,10 +802,23 @@ export class TeamsService {
   ): Promise<{ id: string; message: string }> {
     await this.ensureCanManageTeam(id, actorId, actorRole);
 
-    const deletedTeam = await this.teamModel.findByIdAndDelete(id).exec();
-
-    if (!deletedTeam)
-      throw new NotFoundException(`Team with ID: ${id} not found`);
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const deletedTeam = await this.teamModel.findOneAndDelete({
+          _id: id,
+          ...this.managementFilter({ id: actorId, role: actorRole }),
+        }, { session });
+        if (!deletedTeam) {
+          throw new ConflictException('El equipo cambió; vuelve a cargarlo e inténtalo de nuevo.');
+        }
+        if (await this.projectModel.exists({ team: id }).session(session)) {
+          throw new BadRequestException('Desvincula los proyectos antes de eliminar el equipo.');
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
 
     return { id, message: 'Team deleted successfully' };
   }

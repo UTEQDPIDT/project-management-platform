@@ -8,6 +8,7 @@ import { useDivisions } from '@/hooks/catalogs';
 import { useCreateTeam } from '@/hooks/team';
 import { useGetTeamPickerUsers } from '@/hooks/user';
 import { getBaseUrlBasedOnRole } from '@/lib/utils';
+import { TEAM_GRADE_DESCRIPTIONS } from '@/lib/badge-mappings';
 import { IUser, SeedCategory, TeamsGrade, UserType } from '@repo/types';
 import { useUserProfile } from 'context/profile-provider';
 import { Check, ChevronsUpDown } from 'lucide-react';
@@ -237,12 +238,15 @@ export function CreateTeamForm() {
                         aria-invalid={fieldState.invalid}
                         className="border-zinc-300"
                       >
-                        <SelectValue />
+                        <SelectValue>{field.value}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {Object.values(TeamsGrade).map((grade) => (
-                          <SelectItem key={grade} value={grade}>
-                            {grade}
+                          <SelectItem key={grade} value={grade} textValue={grade}>
+                            <span className="flex flex-col items-start">
+                              <span>{grade}</span>
+                              <span className="text-xs text-muted-foreground">{TEAM_GRADE_DESCRIPTIONS[grade]}</span>
+                            </span>
                           </SelectItem>
                         ))}
                       </SelectContent>

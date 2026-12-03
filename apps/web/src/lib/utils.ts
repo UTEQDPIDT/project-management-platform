@@ -1,4 +1,4 @@
-import { IActivity, Status, UserRole } from '@repo/types';
+import { IActivity, ITeam, Status, TeamMembershipRole, TeamMembershipStatus, UserRole } from '@repo/types';
 import { clsx, type ClassValue } from 'clsx';
 import { toast } from 'sonner';
 import { twMerge } from 'tailwind-merge';
@@ -8,6 +8,23 @@ import { es } from 'date-fns/locale';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+export function getTeamLeaderMembership(team: ITeam) {
+  return team.leader
+    ? team.memberships.find((membership) => membership.user?._id === team.leader)
+    : team.memberships.find((membership) => membership.role === TeamMembershipRole.OWNER);
+}
+
+export function canManageTeam(team: ITeam, userId: string, role: UserRole) {
+  if (role === UserRole.ADMIN) return true;
+  return team.memberships.some((membership) =>
+    membership.user?._id === userId &&
+    (membership.role === TeamMembershipRole.OWNER ||
+      (membership.role === TeamMembershipRole.MEMBER && team.leader === userId)) &&
+    (membership.status == null ||
+      membership.status.trim().toUpperCase() === TeamMembershipStatus.ACTIVE),
+  );
 }
 
 /**

@@ -74,7 +74,8 @@ export function ProjectInfo({ project, progress }: ProjectInfoProps) {
   const baseUrl = getBaseUrlBasedOnRole(user.role);
 
   const isOwner =
-    user?._id && project?.owner?._id && user._id === project.owner._id;
+    user?._id && (user._id === project.owner?._id ||
+      user._id === (project.leader === undefined ? project.owner?._id : project.leader));
 
   const { data: files = [], isLoading, isError } = useFilesForEntity(project._id);
   const uploadFiles = useUploadMultipleFiles();
@@ -558,7 +559,7 @@ export function ProjectInfo({ project, progress }: ProjectInfoProps) {
         </div>
       </div>
 
-      {team && (isOwner || user.role === UserRole.ADMIN) && (
+      {(isOwner || user.role === UserRole.ADMIN) && (
         <div className={rowClass}>
           <span className={labelClass}>
             <Users size={14} /> Participantes

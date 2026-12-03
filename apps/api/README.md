@@ -96,6 +96,11 @@ default. Excluded members cannot access the project or its activities, products,
 and project-backed files through the project resource endpoints; the project
 owner and administrators retain access. Products separately registered with an
 event remain subject to that event's visibility rules.
+Without a linked team, the creator or an administrator can use
+`PATCH /projects/:id/individual-participants` with `{ "userId": "...",
+"selected": true }` to add or remove a registered user. The creator remains a
+participant, and individually added participants have project collaboration
+access. Remove individual participants before linking or changing a team.
 The selection cannot be changed after final validation or closure. Changing the
 project's team clears the old team's exclusions.
 When changing selections, at least one active team membership must remain
@@ -106,21 +111,61 @@ selected and cannot be unchecked, including on older projects where it was
 previously excluded. This also applies to the dashboard's participant counts.
 
 The project dashboard counts selected active members by user type once per
-qualifying project. For a project without a team, it counts the owner instead.
+qualifying project. For a project without a team, it counts the owner and
+individually added participants.
 Projects must be visible, first- or finally validated, and have a start date in
 the selected period. These are current membership counts, not historical
 snapshots. Legacy memberships with a missing status or a case-insensitive
 `ACTIVE` status are treated as active, matching project access rules.
 
+### Team leadership
+
+The team creator is the default leader, including for existing teams without a
+stored assignment. The creator, current leader or an administrator can use
+`PATCH /teams/:id/leader` with `{ "userId": "..." }` to designate an active
+team owner or member. The creator and current leader both have team management
+permissions, including reassignment and deletion; former leaders lose those
+permissions. Select another leader before removing the current
+leader or changing their role to collaborator.
+
+### Project leadership
+
+The creator and current project leader can manage the project. Existing projects
+without a stored leader use their creator as leader. `PATCH /projects/:id/leader`
+accepts `{ "userId": "..." }` for a selected active participant, or
+`{ "userId": null }` to explicitly clear the leader. A new team-linked project
+starts without a leader if its creator is not an active team participant.
+Reassign or clear the leader before deselecting or removing that participant.
+Clear the leader and remove individual participants before changing or unlinking
+the team. A team with linked projects cannot be deleted until they are unlinked.
+Leadership assignment and team membership changes require MongoDB transactions.
+
 ### Constancias de investigación
 
 Administrators issue and refresh constancias from **Constancias**. Only teachers
-who own a project or are active, selected team participants are eligible, and
+who own a project or are active, selected team or individual participants are eligible, and
 projects under review are excluded. The administrator enters a folio, which is
 unique per issuance year. Refreshing replaces the stored PDF using the current
 project and activity data while retaining the same teacher, project, folio, and
 issuance date. The teacher and project must still be eligible. PDFs are stored
 in the `recognitions` GridFS bucket.
+The documents dashboard shows the recorded project name and whether the project
+currently has a linked team. If the project was deleted, team status is unavailable.
+The project table lists active team members selected for that project, rather
+than every member of the team. The project owner's active membership remains
+selected even if an older exclusion record exists.
+The optional **Usar roles del equipo** setting is saved with each document and
+used on refresh and DOCX download. When enabled, research groups use their
+designated leader or member role, student teams use **Asesor de Proyecto**, and
+teams without a grade use **Líder de equipo** or **Miembro de equipo**.
+When disabled, project leaders use **Líder de Proyecto** and other
+participants use **Miembro Desarrollador de Proyecto**. If the
+teacher is not an active selected team member or the project has no team, the
+project role is used. Legacy documents default to project roles when regenerated.
+Recommended hours default to 6 for project or selected team leaders and 3 for
+members and advisers, unless manually specified.
+Changing a leader does not alter an already stored PDF until it is refreshed;
+the editable DOCX is generated from current data when downloaded.
 
 Place the official single-page PDF letterhead at `apps/web/app/letterhead.pdf`
 before building either API Docker image. It is embedded on each page. To use

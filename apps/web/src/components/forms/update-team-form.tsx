@@ -39,6 +39,7 @@ import { useRouter } from 'next/navigation';
 import { useUserProfile } from 'context/profile-provider';
 import Link from 'next/link';
 import { getBaseUrlBasedOnRole } from '@/lib/utils';
+import { TEAM_GRADE_DESCRIPTIONS } from '@/lib/badge-mappings';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import {
   Command,
@@ -265,12 +266,15 @@ export function UpdateTeamForm({ team }: UpdateTeamFormProps) {
                         onBlur={onBlur}
                         aria-invalid={fieldState.invalid}
                       >
-                        <SelectValue />
+                        <SelectValue>{field.value}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {Object.values(TeamsGrade).map((grade) => (
-                          <SelectItem key={grade} value={grade}>
-                            {grade}
+                          <SelectItem key={grade} value={grade} textValue={grade}>
+                            <span className="flex flex-col items-start">
+                              <span>{grade}</span>
+                              <span className="text-xs text-muted-foreground">{TEAM_GRADE_DESCRIPTIONS[grade]}</span>
+                            </span>
                           </SelectItem>
                         ))}
                       </SelectContent>

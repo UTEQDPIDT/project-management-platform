@@ -51,4 +51,18 @@ describe('project collaboration selection', () => {
       hasProjectCollaborationAccess(rejoined, 'other', UserRole.USER, toId),
     ).toBe(true);
   });
+
+  it('treats a legacy membership with null status as active', () => {
+    const legacy = { team: { memberships: [{ _id: 'legacy', user: 'member', status: null }] } };
+    expect(hasProjectCollaborationAccess(legacy, 'member', UserRole.USER, toId)).toBe(true);
+  });
+
+  it('only grants individual participants access when no team is linked', () => {
+    const individualProject = { owner: 'owner', individualParticipants: ['member'] };
+    expect(hasProjectCollaborationAccess(individualProject, 'member', UserRole.USER, toId)).toBe(true);
+    expect(hasProjectCollaborationAccess(individualProject, 'other', UserRole.USER, toId)).toBe(false);
+    expect(hasProjectCollaborationAccess({
+      ...individualProject, team: { memberships: [] },
+    }, 'member', UserRole.USER, toId)).toBe(false);
+  });
 });

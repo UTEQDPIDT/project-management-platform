@@ -26,10 +26,13 @@ type Recognition = {
   userName: string;
   userEmail: string;
   userAvatarUrl?: string;
+  projectName: string;
+  hasTeam: boolean | null;
   folio: string;
   year: number;
   issuedAt: string;
   recognitionType?: 'constancia' | 'recomendacion';
+  useTeamRoles?: boolean;
 };
 type Teacher = { _id: string; givenName: string; familyName: string; email: string };
 type Project = { _id: string; name: string };
@@ -66,6 +69,7 @@ export default function ConstanciasPage() {
   const [useCustomUserName, setUseCustomUserName] = useState(false);
   const [customHours, setCustomHours] = useState('1');
   const [useCustomHours, setUseCustomHours] = useState(false);
+  const [useTeamRoles, setUseTeamRoles] = useState(false);
   const [preview, setPreview] = useState<Recognition | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -92,6 +96,7 @@ export default function ConstanciasPage() {
       projectId,
       folio,
       recognitionType,
+      useTeamRoles,
       customUserName: useCustomUserName ? customUserName : undefined,
       customHours: useCustomHours && recognitionType === 'recomendacion' ? parseInt(customHours, 10) : undefined,
     }),
@@ -123,6 +128,7 @@ export default function ConstanciasPage() {
     mutationFn: async (id: string) => api.patch(`/documents/${id}`, {
       folio,
       recognitionType,
+      useTeamRoles,
       customUserName: useCustomUserName ? customUserName : undefined,
       customHours: useCustomHours && recognitionType === 'recomendacion' ? parseInt(customHours, 10) : undefined,
     }),
@@ -150,6 +156,7 @@ export default function ConstanciasPage() {
     setUseCustomUserName(false);
     setCustomHours('1');
     setUseCustomHours(false);
+    setUseTeamRoles(false);
     setOpen(true);
   };
   const closePreview = () => {
@@ -167,6 +174,7 @@ export default function ConstanciasPage() {
     setUseCustomUserName(false);
     setCustomHours('1');
     setUseCustomHours(false);
+    setUseTeamRoles(recognition.useTeamRoles ?? false);
     setEditing(recognition);
   };
   const openPreview = async (recognition: Recognition) => {
@@ -249,7 +257,7 @@ export default function ConstanciasPage() {
   const columns: ColumnDef<Recognition>[] = [
     {
       id: 'search',
-      accessorFn: (row) => `${row.userName} ${row.userEmail} ${row.folio} ${row.folio}/${row.year}`,
+      accessorFn: (row) => `${row.userName} ${row.userEmail} ${row.projectName} ${row.folio} ${row.folio}/${row.year}`,
       header: 'Buscar',
       filterFn: fuzzyFilter,
       meta: { className: 'hidden' },
@@ -263,6 +271,20 @@ export default function ConstanciasPage() {
         const recognition = row.original;
         return <ProfileInfo size="sm" givenName={recognition.userName} email={recognition.userEmail} avatarUrl={recognition.userAvatarUrl} />;
       },
+    },
+    {
+      accessorKey: 'projectName',
+      header: 'Proyecto',
+      cell: ({ row }) => (
+        <div className="w-64 max-w-64 overflow-x-auto whitespace-nowrap" tabIndex={0} title={row.original.projectName}>
+          {row.original.projectName}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'hasTeam',
+      header: '¿Tiene equipo?',
+      cell: ({ row }) => row.original.hasTeam === null ? 'No disponible' : row.original.hasTeam ? 'Sí' : 'No',
     },
     {
       accessorKey: 'issuedAt',
@@ -343,7 +365,7 @@ export default function ConstanciasPage() {
         onDownload={() => { if (preview && previewUrl) downloadBlob(previewUrl, recognitionFileName(preview)); }}
       />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="grid-cols-1">
+        <DialogContent className="grid-cols-1 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Crear documento</DialogTitle>
             <DialogDescription>Selecciona un docente, un proyecto elegible, el tipo de documento y escribe el folio.</DialogDescription>
@@ -377,6 +399,13 @@ export default function ConstanciasPage() {
               </Select>
               {projects.isError && <p role="alert">No se pudieron cargar los proyectos.</p>}
               {userId && projects.data?.length === 0 && <p>No hay proyectos elegibles para este docente.</p>}
+            </div>
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex items-center gap-2">
+                <Checkbox id="use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
+                <Label htmlFor="use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
+              </div>
+              <p className="text-sm text-muted-foreground">Sin esta opción se usan los roles de líder o miembro desarrollador del proyecto. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
@@ -436,7 +465,7 @@ export default function ConstanciasPage() {
         </DialogContent>
       </Dialog>
       <Dialog open={Boolean(editing)} onOpenChange={(isOpen) => { if (!isOpen && !update.isPending) setEditing(null); }}>
-        <DialogContent className="grid-cols-1">
+        <DialogContent className="grid-cols-1 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Modificar datos</DialogTitle>
             <DialogDescription>Puedes cambiar el tipo de documento, el folio y las opciones personalizadas.</DialogDescription>
@@ -451,6 +480,13 @@ export default function ConstanciasPage() {
                   <SelectItem value="recomendacion">Recomendación de horas</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex items-center gap-2">
+                <Checkbox id="edit-use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
+                <Label htmlFor="edit-use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
+              </div>
+              <p className="text-sm text-muted-foreground">Sin esta opción se usan los roles de líder o miembro desarrollador del proyecto. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">

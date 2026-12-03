@@ -13,6 +13,8 @@ import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { UpdateProjectMemberDto } from './dto/update-project-member.dto';
+import { UpdateIndividualParticipantDto } from './dto/update-individual-participant.dto';
+import { UpdateProjectLeaderDto } from './dto/update-project-leader.dto';
 import {
   ApiAcceptedResponse,
   ApiCreatedResponse,
@@ -108,6 +110,24 @@ export class ProjectsController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.projectsService.updateMember(id, dto, req.user.id, req.user.role);
+  }
+
+  @Patch(':id/individual-participants')
+  updateIndividualParticipant(
+    @Param('id') id: string,
+    @Body() dto: UpdateIndividualParticipantDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.projectsService.updateIndividualParticipant(id, dto, req.user.id, req.user.role);
+  }
+
+  @Patch(':id/leader')
+  updateLeader(
+    @Param('id') id: string,
+    @Body() dto: UpdateProjectLeaderDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.projectsService.updateLeader(id, dto.userId, req.user.id, req.user.role);
   }
 
   @ApiAcceptedResponse({ description: 'Proyecto eliminado correctamente.' })

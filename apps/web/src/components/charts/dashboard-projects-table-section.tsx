@@ -97,7 +97,7 @@ const getParticipantsCount = (project: IProject) => {
 		) ?? [];
 
 	if (project.team) return new Set(activeMemberships.map((membership) => membership.user?._id).filter(Boolean)).size;
-	return project.owner ? 1 : 0;
+	return new Set([project.owner?._id, ...(project.individualParticipants ?? []).map((user) => user._id)].filter(Boolean)).size;
 };
 
 const ProjectActions = ({ project }: { project: IProject }) => {

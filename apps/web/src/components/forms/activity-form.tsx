@@ -96,6 +96,7 @@ export function ActivityForm({ activity, projectId, eventId }: Props) {
     if (!project) return [];
     const list: IUser[] = [];
     if (project.owner) list.push(project.owner);
+    if (!project.team) list.push(...(project.individualParticipants ?? []));
     if (project.team?.memberships && project.team.memberships.length > 0) {
       list.push(
         ...project.team.memberships

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { updateProject } from '@/services/projects.service';
 import { toast } from 'sonner';
+import axios from 'axios';
 
 export function useUpdateProject() {
   const queryClient = useQueryClient();
@@ -18,6 +19,13 @@ export function useUpdateProject() {
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       toast.success('El proyecto ha sido actualizado');
     },
-    onError: () => toast.error('No se actualizó el proyecto'),
+    onError: (error) => {
+      const message = axios.isAxiosError<{ message?: string }>(error)
+        ? error.response?.data?.message
+        : undefined;
+      toast.error('No se actualizó el proyecto', {
+        description: typeof message === 'string' ? message : undefined,
+      });
+    },
   });
 }

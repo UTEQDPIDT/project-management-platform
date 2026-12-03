@@ -5,7 +5,7 @@ import {
   TeamMembershipRole,
   TeamMembershipStatus,
 } from '@repo/types';
-import { ArrowUpRight, Ellipsis, UserMinus, Users } from 'lucide-react';
+import { ArrowUpRight, Ellipsis, UserCheck, UserMinus, Users } from 'lucide-react';
 import Link from 'next/link';
 import IconSquare from './icon-square';
 import { ProfileInfo } from './profile-info';
@@ -18,9 +18,12 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { useUserProfile } from 'context/profile-provider';
-import { getBaseUrlBasedOnRole } from '@/lib/utils';
+import { canManageTeam, getBaseUrlBasedOnRole, getTeamLeaderMembership } from '@/lib/utils';
 import { useMemo } from 'react';
 import { toast } from 'sonner';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { updateTeamLeader } from '@/services/teams.service';
+import axios from 'axios';
 
 export function CardMembers({
   team,
@@ -30,21 +33,42 @@ export function CardMembers({
   redirect?: boolean;
 }) {
   const removeMember = useRemoveMember();
+  const queryClient = useQueryClient();
+  const updateLeader = useMutation({
+    mutationFn: (userId: string) => updateTeamLeader(team._id, userId),
+    onSuccess: async () => {
+      await Promise.all(
+        ['team', 'teams', 'teams-by-user', 'project', 'projects', 'projects-by-team', 'projects-by-owner']
+          .map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      );
+      toast.success('Líder del equipo actualizado');
+    },
+    onError: (error) => {
+      const message = axios.isAxiosError<{ message?: string }>(error)
+        ? error.response?.data?.message
+        : undefined;
+      toast.error(typeof message === 'string' ? message : 'No se pudo actualizar el líder del equipo');
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['team', team._id] }),
+        queryClient.invalidateQueries({ queryKey: ['project'] }),
+      ]);
+    },
+  });
 
   const { user } = useUserProfile();
   const baseUrl = getBaseUrlBasedOnRole(user.role);
 
-  const owner = team.memberships.find(
-    (m: ITeamMembership) => m.role === TeamMembershipRole.OWNER,
-  );
+  const leader = getTeamLeaderMembership(team);
+  const canManage = canManageTeam(team, user._id, user.role);
 
   const members = useMemo(() => {
     return team.memberships.filter(
       (m: ITeamMembership) =>
-        m.role === TeamMembershipRole.MEMBER &&
-        m.status === TeamMembershipStatus.ACTIVE,
+        (m.role === TeamMembershipRole.MEMBER || m.role === TeamMembershipRole.OWNER) &&
+        (m.status == null || m.status.trim().toUpperCase() === TeamMembershipStatus.ACTIVE) &&
+        m.user?._id !== leader?.user?._id,
     );
-  }, [team.memberships]);
+  }, [team.memberships, leader?.user?._id]);
 
   const removeTeamMember = (memberId: string) => {
     const remaining = new Set(
@@ -95,13 +119,17 @@ export function CardMembers({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <span className="text-muted-foreground text-sm">Líder del Equipo</span>
-        <ProfileInfo
-          size="sm"
-          givenName={owner!.user.givenName}
-          familyName={owner!.user.familyName}
-          email={owner!.user.email}
-          avatarUrl={owner!.user.avatarUrl}
-        />
+        {leader?.user ? (
+          <ProfileInfo
+            size="sm"
+            givenName={leader.user.givenName}
+            familyName={leader.user.familyName}
+            email={leader.user.email}
+            avatarUrl={leader.user.avatarUrl}
+          />
+        ) : (
+          <span className="text-muted-foreground text-xs">No se encontró al líder del equipo.</span>
+        )}
         <span className="text-muted-foreground text-sm">Miembros</span>
         {members.length > 0 ? (
           members?.map((m: ITeamMembership) => (
@@ -114,25 +142,31 @@ export function CardMembers({
                 avatarUrl={m.user.avatarUrl}
               />
 
-              {user._id === owner!.user._id && (
+              {canManage && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
                       size="icon-sm"
                       variant="ghost"
                       className="opacity-100"
+                      aria-label={`Acciones de ${m.user.givenName} ${m.user.familyName}`}
                     >
                       <Ellipsis />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      disabled={removeMember.isPending}
-                      onClick={() => removeTeamMember(m.user._id)}
-                    >
-                      <UserMinus /> Expulsar
+                    <DropdownMenuItem disabled={updateLeader.isPending} onClick={() => updateLeader.mutate(m.user._id)}>
+                      <UserCheck /> Hacer líder del equipo
                     </DropdownMenuItem>
+                    {m.role !== TeamMembershipRole.OWNER && (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={removeMember.isPending || updateLeader.isPending}
+                        onClick={() => removeTeamMember(m.user._id)}
+                      >
+                        <UserMinus /> Expulsar
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}

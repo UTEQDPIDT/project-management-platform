@@ -3,7 +3,7 @@ import { UserRole } from '@repo/types';
 type TeamMembershipLike = {
   _id?: unknown;
   user?: unknown;
-  status?: string;
+  status?: string | null;
 };
 
 type TeamLike = {
@@ -14,6 +14,7 @@ type ProjectCollaborationLike = {
   owner?: unknown;
   team?: TeamLike | null;
   excludedTeamMemberships?: unknown[];
+  individualParticipants?: unknown[];
 };
 
 type ToId = (value: unknown) => string | null;
@@ -34,8 +35,12 @@ export function hasProjectCollaborationAccess(
     return true;
   }
 
-  const isActiveStatus = (status: string | undefined) =>
-    status === undefined ||
+  if (!project.team && (project.individualParticipants ?? []).some((user) => toId(user) === actorId)) {
+    return true;
+  }
+
+  const isActiveStatus = (status: string | null | undefined) =>
+    status == null ||
     (typeof status === 'string' && status.trim().toUpperCase() === 'ACTIVE');
 
   return (project.team?.memberships ?? []).some(

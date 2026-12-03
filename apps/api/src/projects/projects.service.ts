@@ -10,6 +10,7 @@ import {
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { UpdateProjectMemberDto } from './dto/update-project-member.dto';
+import { UpdateIndividualParticipantDto } from './dto/update-individual-participant.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
@@ -84,6 +85,19 @@ export class ProjectsService {
     return null;
   }
 
+  private projectLeaderId(project: Pick<Project, 'owner' | 'leader'>): string | null {
+    return project.leader === undefined ? this.toId(project.owner) : this.toId(project.leader);
+  }
+
+  private canManageProject(project: Pick<Project, 'owner' | 'leader'>, actorId: string, role: UserRole): boolean {
+    return role === UserRole.ADMIN || this.toId(project.owner) === actorId ||
+      this.projectLeaderId(project) === actorId;
+  }
+
+  private projectManagementFilter(actorId: string, role: UserRole): Record<string, unknown> {
+    return role === UserRole.ADMIN ? {} : { $or: [{ owner: actorId }, { leader: actorId }] };
+  }
+
   private async getValidationPermissions(userId: string) {
     const user = await this.userModel
       .findById(userId)
@@ -107,6 +121,7 @@ export class ProjectsService {
           { status: 'ACTIVE' },
           { status: { $regex: /^\s*active\s*$/i } },
           { status: { $exists: false } },
+          { status: null },
         ],
       },
     };
@@ -124,7 +139,7 @@ export class ProjectsService {
       team.memberships
         .filter((membership) =>
           this.toId(membership.user) === userId &&
-          (membership.status === undefined ||
+          (membership.status == null ||
             (typeof membership.status === 'string' &&
               membership.status.trim().toUpperCase() === 'ACTIVE')),
         )
@@ -142,7 +157,11 @@ export class ProjectsService {
     }
 
     return {
-      $or: [{ owner: actorId }, ...await this.getAccessibleTeamMemberships(actorId)],
+      $or: [
+        { owner: actorId },
+        { team: null, individualParticipants: actorId },
+        ...await this.getAccessibleTeamMemberships(actorId),
+      ],
     };
   }
 
@@ -164,6 +183,9 @@ export class ProjectsService {
     const projectTeamId = this.toId(project.team);
 
     if (!projectTeamId) {
+      if ((project.individualParticipants ?? []).some((participant) => this.toId(participant) === actorId)) {
+        return;
+      }
       throw new AccessDeniedException({
         reason: AccessDeniedReason.PROJECT_VIEW_FORBIDDEN,
         message: 'You are not allowed to view this project.',
@@ -303,11 +325,28 @@ export class ProjectsService {
 
     try {
       this.validateActivities(activities);
+      let leader: string | null = userId;
+      if (projectData.team) {
+        const locked = await this.teamModel.updateOne(
+          { _id: projectData.team },
+          { $inc: { projectLeadershipRevision: 1 } },
+          { session },
+        );
+        if (!locked.matchedCount) throw new BadRequestException('El equipo seleccionado no existe.');
+        const team = await this.teamModel.findById(projectData.team).session(session);
+        const creatorIsMember = team?.memberships.some((membership) =>
+          this.toId(membership.user) === userId &&
+          (membership.status == null ||
+            (typeof membership.status === 'string' && membership.status.trim().toUpperCase() === 'ACTIVE')),
+        );
+        if (!creatorIsMember) leader = null;
+      }
       const [project] = await this.projectModel.create(
         [
           {
             ...projectData,
             owner: userId,
+            leader,
             updatedBy: userId,
             status: this.getInitialProjectStatus(),
             validationStatus: this.getInitialProjectValidation(),
@@ -357,6 +396,7 @@ export class ProjectsService {
       })
       .populate({ path: 'relatedProjects', match: queryFilter })
       .populate('owner')
+      .populate({ path: 'individualParticipants', select: 'givenName familyName email avatarUrl type' })
       .populate('updatedBy')
       .populate('firstValidatedBy')
       .populate('closedBy')
@@ -383,6 +423,7 @@ export class ProjectsService {
       })
       .populate({ path: 'relatedProjects', match: relatedFilter })
       .populate('owner')
+      .populate({ path: 'individualParticipants', select: 'givenName familyName email avatarUrl type' })
       .populate('updatedBy')
       .populate('firstValidatedBy')
       .populate('closedBy');
@@ -423,6 +464,7 @@ export class ProjectsService {
       })
       .populate({ path: 'relatedProjects', match: relatedFilter })
       .populate('owner')
+      .populate({ path: 'individualParticipants', select: 'givenName familyName email avatarUrl type' })
       .populate('updatedBy')
       .populate('firstValidatedBy')
       .populate('closedBy');
@@ -505,7 +547,7 @@ export class ProjectsService {
       });
     }
 
-    if (userRole !== UserRole.ADMIN && ownerId !== userId) {
+    if (!this.canManageProject(project, userId, userRole)) {
       throw new AccessDeniedException({
         reason: AccessDeniedReason.PROJECT_UPDATE_NOT_OWNER,
         message: 'You are not allowed to update this project.',
@@ -526,16 +568,158 @@ export class ProjectsService {
       );
     }
 
-    await this.projectModel.findByIdAndUpdate(id, {
+    const teamChanged = updateProjectDto.team !== undefined &&
+      this.toId(updateProjectDto.team) !== this.toId(project.team);
+    if (teamChanged && project.status === ProjectStatus.CLOSED) {
+      throw new ForbiddenException('No se puede cambiar el equipo de un proyecto cerrado.');
+    }
+    if (teamChanged && (project.individualParticipants ?? []).length > 0) {
+      throw new BadRequestException('Retira los participantes individuales antes de cambiar el equipo.');
+    }
+    if (teamChanged && this.projectLeaderId(project) !== null) {
+      throw new BadRequestException('Desasigna al líder del proyecto antes de cambiar el equipo.');
+    }
+
+    const updateData = {
       ...updateProjectDto,
-      ...(updateProjectDto.team !== undefined &&
-      this.toId(updateProjectDto.team) !== this.toId(project.team)
-        ? { excludedTeamMemberships: [] }
-        : {}),
+      ...(teamChanged ? { excludedTeamMemberships: [] } : {}),
       updatedBy: userId,
-    });
+    };
+    const filter = {
+      _id: id,
+      ...this.projectManagementFilter(userId, userRole),
+      validationStatus: { $ne: ProjectValidation.FINAL_VALIDATION },
+      ...(teamChanged ? {
+        team: project.team ?? null,
+        leader: { $type: 10 },
+        $and: [{ $or: [{ individualParticipants: { $exists: false } }, { individualParticipants: { $size: 0 } }] }],
+        status: { $ne: ProjectStatus.CLOSED },
+      } : {}),
+    };
+    let updated: Project | null;
+    if (teamChanged && updateProjectDto.team) {
+      const session = await this.connection.startSession();
+      try {
+        updated = null;
+        await session.withTransaction(async () => {
+          const team = await this.teamModel.updateOne(
+            { _id: updateProjectDto.team },
+            { $inc: { projectLeadershipRevision: 1 } },
+            { session },
+          );
+          if (!team.matchedCount) throw new BadRequestException('El equipo seleccionado no existe.');
+          updated = await this.projectModel.findOneAndUpdate(filter, updateData, { session });
+          if (!updated) throw new ConflictException('El proyecto cambió; vuelve a cargarlo e inténtalo de nuevo.');
+        });
+      } finally {
+        await session.endSession();
+      }
+    } else {
+      updated = await this.projectModel.findOneAndUpdate(filter, updateData);
+    }
+    if (!updated) throw new ConflictException('El proyecto cambió; vuelve a cargarlo e inténtalo de nuevo.');
 
     return { id, message: 'Project updated successfully' };
+  }
+
+  async updateLeader(id: string, userId: string | null, actorId: string, actorRole: UserRole) {
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const project = await this.projectModel.findById(id).session(session);
+        if (!project) throw new NotFoundException(`Project with ID: ${id} not found`);
+        if (!this.canManageProject(project, actorId, actorRole)) {
+          throw new ForbiddenException('No tienes permiso para modificar el líder del proyecto.');
+        }
+        if (project.status === ProjectStatus.CLOSED || project.validationStatus === ProjectValidation.FINAL_VALIDATION) {
+          throw new ForbiddenException('No se puede modificar el líder de un proyecto cerrado.');
+        }
+        if (userId) {
+          const targetId = userId.toLowerCase();
+          const teamId = this.toId(project.team);
+          if (teamId) {
+            const locked = await this.teamModel.updateOne(
+              { _id: teamId, memberships: this.activeMembershipMatch(targetId) },
+              { $inc: { projectLeadershipRevision: 1 } },
+              { session },
+            );
+            if (!locked.matchedCount) {
+              throw new BadRequestException('El líder debe ser un participante activo del proyecto.');
+            }
+            const team = await this.teamModel.findById(teamId).session(session);
+            const eligible = team?.memberships.some((membership) =>
+              this.toId(membership.user) === targetId &&
+              (membership.status == null ||
+                (typeof membership.status === 'string' && membership.status.trim().toUpperCase() === 'ACTIVE')) &&
+              (targetId === this.toId(project.owner) ||
+                !(project.excludedTeamMemberships ?? []).some((excluded) => this.toId(excluded) === this.toId(membership._id))),
+            );
+            if (!eligible) {
+              throw new BadRequestException('El líder debe ser un participante activo del proyecto.');
+            }
+          } else if (targetId !== this.toId(project.owner) &&
+            !(project.individualParticipants ?? []).some((participant) => this.toId(participant) === targetId)) {
+            throw new BadRequestException('El líder debe ser un participante del proyecto.');
+          }
+        }
+        const result = await this.projectModel.updateOne(
+          {
+            _id: id,
+            ...this.projectManagementFilter(actorId, actorRole),
+            status: { $ne: ProjectStatus.CLOSED },
+            validationStatus: { $ne: ProjectValidation.FINAL_VALIDATION },
+          },
+          { $set: { leader: userId } },
+          { session },
+        );
+        if (!result.matchedCount) throw new ConflictException('El proyecto cambió; vuelve a cargarlo e inténtalo de nuevo.');
+      });
+      return { id, leader: userId };
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  async updateIndividualParticipant(
+    id: string,
+    dto: UpdateIndividualParticipantDto,
+    actorId: string,
+    actorRole: UserRole,
+  ) {
+    const project = await this.projectModel.findById(id);
+    if (!project) throw new NotFoundException(`Project with ID: ${id} not found`);
+    if (!this.canManageProject(project, actorId, actorRole)) {
+      throw new ForbiddenException('No tienes permiso para modificar los participantes.');
+    }
+    if (project.validationStatus === ProjectValidation.FINAL_VALIDATION || project.status === ProjectStatus.CLOSED) {
+      throw new ForbiddenException('No se pueden modificar los participantes de un proyecto cerrado.');
+    }
+    if (project.team) throw new BadRequestException('No se pueden agregar participantes individuales a un proyecto con equipo.');
+    if (this.toId(project.owner) === dto.userId.toLowerCase()) {
+      throw new BadRequestException('El creador del proyecto debe permanecer como participante.');
+    }
+    if (!dto.selected && this.projectLeaderId(project) === dto.userId.toLowerCase()) {
+      throw new BadRequestException('Desasigna o cambia al líder antes de retirar al participante.');
+    }
+    if (dto.selected && !await this.userModel.exists({ _id: dto.userId })) {
+      throw new BadRequestException('El usuario seleccionado no existe.');
+    }
+    const participantId = new Types.ObjectId(dto.userId);
+    const updated = await this.projectModel.findOneAndUpdate(
+      {
+        _id: id, team: null, owner: project.owner,
+        ...this.projectManagementFilter(actorId, actorRole),
+        ...(!dto.selected ? { leader: { $ne: participantId } } : {}),
+        status: { $ne: ProjectStatus.CLOSED },
+        validationStatus: { $ne: ProjectValidation.FINAL_VALIDATION },
+      },
+      dto.selected
+        ? { $addToSet: { individualParticipants: participantId } }
+        : { $pull: { individualParticipants: participantId } },
+      { new: true },
+    );
+    if (!updated) throw new ConflictException('El proyecto cambió; vuelve a cargarlo e inténtalo de nuevo.');
+    return { id };
   }
 
   async updateMember(
@@ -548,7 +732,7 @@ export class ProjectsService {
     if (!project) {
       throw new NotFoundException(`Project with ID: ${id} not found`);
     }
-    if (actorRole !== UserRole.ADMIN && this.toId(project.owner) !== actorId) {
+    if (!this.canManageProject(project, actorId, actorRole)) {
       throw new ForbiddenException('No tienes permiso para modificar los participantes.');
     }
     if (project.validationStatus === ProjectValidation.FINAL_VALIDATION ||
@@ -561,7 +745,7 @@ export class ProjectsService {
       : null;
     const activeMemberships = (team?.memberships ?? []).filter(
       (membership) =>
-        membership.status === undefined ||
+        membership.status == null ||
         (typeof membership.status === 'string' &&
           membership.status.trim().toUpperCase() === 'ACTIVE'),
     );
@@ -576,6 +760,9 @@ export class ProjectsService {
         'El creador del proyecto debe permanecer seleccionado.',
       );
     }
+    if (!dto.selected && this.projectLeaderId(project) === this.toId(membership.user)) {
+      throw new BadRequestException('Desasigna o cambia al líder antes de retirar al participante.');
+    }
     const otherActiveMembershipIds = activeMemberships
       .filter((membership) => !membership._id.equals(membershipId))
       .map((membership) => membership._id);
@@ -589,31 +776,35 @@ export class ProjectsService {
         validationStatus: { $ne: ProjectValidation.FINAL_VALIDATION },
         status: { $ne: ProjectStatus.CLOSED },
         owner: project.owner,
+        ...this.projectManagementFilter(actorId, actorRole),
+        ...(!dto.selected ? { leader: { $ne: membership.user } } : {}),
         ...(!dto.selected
           ? {
-              $or: [
-                { excludedTeamMemberships: membershipId },
-                {
-                  $expr: {
-                    $gt: [
-                      {
-                        $size: {
-                          $setDifference: [
-                            otherActiveMembershipIds,
-                            {
-                              $setDifference: [
-                                { $ifNull: ['$excludedTeamMemberships', []] },
-                                ownerMembershipIds,
-                              ],
-                            },
-                          ],
+              $and: [{
+                $or: [
+                  { excludedTeamMemberships: membershipId },
+                  {
+                    $expr: {
+                      $gt: [
+                        {
+                          $size: {
+                            $setDifference: [
+                              otherActiveMembershipIds,
+                              {
+                                $setDifference: [
+                                  { $ifNull: ['$excludedTeamMemberships', []] },
+                                  ownerMembershipIds,
+                                ],
+                              },
+                            ],
+                          },
                         },
-                      },
-                      0,
-                    ],
+                        0,
+                      ],
+                    },
                   },
-                },
-              ],
+                ],
+              }],
             }
           : {}),
       },
@@ -631,8 +822,11 @@ export class ProjectsService {
           this.toId(currentProject.owner) === ownerId &&
           currentProject.validationStatus !== ProjectValidation.FINAL_VALIDATION &&
           currentProject.status !== ProjectStatus.CLOSED &&
-          (actorRole === UserRole.ADMIN || this.toId(currentProject.owner) === actorId)
+          this.canManageProject(currentProject, actorId, actorRole)
         ) {
+          if (this.projectLeaderId(currentProject) === this.toId(membership.user)) {
+            throw new BadRequestException('Desasigna o cambia al líder antes de retirar al participante.');
+          }
           throw new BadRequestException(
             'Debe haber al menos un integrante seleccionado en el proyecto.',
           );
@@ -672,7 +866,7 @@ export class ProjectsService {
       });
     }
 
-    if (actorRole !== UserRole.ADMIN && ownerId !== actorId) {
+    if (!this.canManageProject(project, actorId, actorRole)) {
       throw new AccessDeniedException({
         reason: AccessDeniedReason.PROJECT_DELETE_NOT_OWNER,
         message: 'You are not allowed to delete this project.',
@@ -691,6 +885,15 @@ export class ProjectsService {
     session.startTransaction();
 
     try {
+      const deleted = await this.projectModel.findOneAndDelete({
+        _id: projectId,
+        ...this.projectManagementFilter(actorId, actorRole),
+        validationStatus: { $ne: ProjectValidation.FINAL_VALIDATION },
+      }, { session });
+      if (!deleted) {
+        throw new ConflictException('El proyecto cambió; vuelve a cargarlo e inténtalo de nuevo.');
+      }
+
       // Delete files
       await this.filesService.deleteFilesForResource(files);
 
@@ -700,14 +903,12 @@ export class ProjectsService {
       // Delete activities
       await this.activitiesService.deleteManyByEntity(projectId, session);
 
-      // Delete project
-      await this.projectModel.findByIdAndDelete(projectId, session);
-
       await session.commitTransaction();
 
       return { message: 'Project deleted successfully' };
     } catch (err: any) {
       await session.abortTransaction();
+      if (err instanceof ConflictException) throw err;
       throw new BadRequestException(err.message);
     } finally {
       await session.endSession();

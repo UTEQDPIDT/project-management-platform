@@ -166,7 +166,7 @@ export async function renderRecognitionDocx(content: RecognitionContent): Promis
         row('Área del Conocimiento', content.lines?.join(', ') || 'No especificadas'),
         row('LIIADTs Asociadas', content.subcategories?.join(', ') || 'No especificadas'),
         row('Grupo de investigación', content.team || '-'),
-        row('Miembros del Grupo de Investigación que participan en el proyecto', members),
+        row('Miembros desarrolladores', members),
       ],
     }),
     new Paragraph({ children: [arialRun('')], spacing: { after: 100 } }),

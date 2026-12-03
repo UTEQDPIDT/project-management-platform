@@ -1,12 +1,11 @@
 import {BadRequestException, ConflictException, Injectable, Logger, NotFoundException,} from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { EntityType, ProjectStatus, ProjectValidation, RecognitionType, Status, UserRole, UserType } from '@repo/types';
+import { EntityType, ProjectStatus, ProjectValidation, RecognitionType, Status, TeamsGrade, UserRole, UserType } from '@repo/types';
 import { Connection, Model, mongo, Types } from 'mongoose';
 import { hasProjectCollaborationAccess } from '../common/security/project-collaboration.helper';
 import { Activity } from '../schemas/activities.schema';
 import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
-import { Team } from '../schemas/team.schema';
 import { Recognition } from './document.schema';
 import { CreateRecognitionDto, UpdateRecognitionDto } from './dto/recognition.dto';
 import { RecognitionContent, renderRecognition } from './recognition-pdf';
@@ -23,7 +22,6 @@ export class DocumentsService {
     @InjectModel(User.name) private readonly users: Model<User>,
     @InjectModel(Project.name) private readonly projects: Model<Project>,
     @InjectModel(Activity.name) private readonly activities: Model<Activity>,
-    @InjectModel(Team.name) private readonly teams: Model<Team>,
   ) {
     this.bucket = new mongo.GridFSBucket(connection.db, { bucketName: 'recognitions' });
   }
@@ -52,7 +50,7 @@ export class DocumentsService {
     if (!user) throw new NotFoundException('Docente no encontrado.');
     const projects = await this.projects
       .find({ validationStatus: { $ne: ProjectValidation.UNDER_REVIEW } })
-      .select('name owner team excludedTeamMemberships validationStatus')
+      .select('name owner team excludedTeamMemberships individualParticipants validationStatus')
       .populate({ path: 'team', select: 'memberships' });
     return projects
       .filter((project) =>
@@ -62,8 +60,16 @@ export class DocumentsService {
       .map((project) => ({ _id: project._id, name: project.name }));
   }
 
-  list() {
-    return this.recognitions.find().select('-fileId').sort({ issuedAt: -1 }).lean();
+  async list() {
+    const recognitions = await this.recognitions.find().select('-fileId').sort({ issuedAt: -1 }).lean();
+    const projectIds = [...new Set(recognitions.map((recognition) => recognition.projectId.toString()))];
+    if (projectIds.length === 0) return [];
+    const projects = await this.projects.find({ _id: { $in: projectIds } }).select('team').lean();
+    const projectTeams = new Map(projects.map((project) => [project._id.toString(), Boolean(project.team)]));
+    return recognitions.map((recognition) => ({
+      ...recognition,
+      hasTeam: projectTeams.get(recognition.projectId.toString()) ?? null,
+    }));
   }
 
   async getFile(id: string): Promise<Buffer> {
@@ -85,13 +91,14 @@ export class DocumentsService {
     folio: string;
     year: number;
     recognitionType: RecognitionType;
+    useTeamRoles?: boolean;
     customUserName?: string;
     customHours?: number;
     checkEligibility?: boolean;
   }) {
     const {
       userId, projectId, issuedAt, folio, year, recognitionType,
-      customUserName, customHours, checkEligibility = true,
+      customUserName, customHours, useTeamRoles = false, checkEligibility = true,
     } = params;
 
     this.validId(userId);
@@ -99,7 +106,7 @@ export class DocumentsService {
     const user = await this.users.findOne({ _id: userId, type: UserType.MAESTRO });
     if (!user) throw new NotFoundException('Docente no encontrado.');
     const project = await this.projects.findById(projectId)
-      .populate({ path: 'team', select: 'teamName memberships' })
+      .populate({ path: 'team', select: 'teamName memberships grade leader' })
       .populate('program')
       .populate('impactAreas prioritiesPND sustainableObjectives innovationLines innovationLinesSubcategories');
     if (!project) throw new NotFoundException('Proyecto no encontrado.');
@@ -117,24 +124,42 @@ export class DocumentsService {
     const userName = customUserName || [user.givenName, user.familyName].filter(Boolean).join(' ');
     if (!userName) throw new BadRequestException('El docente no tiene nombre registrado.');
 
-    let userTeamMembership = 'Líder de Proyecto';
-    let defaultHours = 6;
-    if (project.team) {
-      const team = await this.teams.findById(project.team);
-      const teamMember = team?.memberships?.find(
-        (m) => m.user?.toString() === userId || (m.user as any)?._id?.toString() === userId,
-      );
-      if (teamMember) {
-        userTeamMembership = teamMember.role === 'OWNER'
-          ? 'Líder de Grupo de Investigación'
-          : 'Miembro de Grupo de Investigación';
-        defaultHours = teamMember.role === 'OWNER' ? 6 : 3;
+    const projectLeaderId = project.leader === undefined
+      ? this.id(project.owner)
+      : this.id(project.leader);
+    let userTeamMembership = projectLeaderId === userId
+      ? 'Líder de Proyecto'
+      : 'Miembro Desarrollador de Proyecto';
+    let defaultHours = projectLeaderId === userId ? 6 : 3;
+    const team = project.team;
+    const isTeamMember = team?.memberships?.some((membership) =>
+      this.id(membership.user) === userId &&
+      (membership.status == null || membership.status.trim().toUpperCase() === 'ACTIVE') &&
+      (this.id(project.owner) === userId ||
+        !(project.excludedTeamMemberships ?? []).some((excluded) => this.id(excluded) === this.id(membership._id))),
+    );
+    if (team && isTeamMember && useTeamRoles) {
+      const leaderId = this.id(team.leader) ??
+        this.id(team.memberships.find((membership) => membership.role === 'OWNER')?.user);
+      const isTeamLeader = leaderId === userId;
+      const grade = team.grade ?? TeamsGrade.GRUPO_DE_INVESTIGACION;
+      switch (grade) {
+        case TeamsGrade.GRUPO_DE_INVESTIGACION:
+          userTeamMembership = isTeamLeader ? 'Líder de Grupo de Investigación' : 'Miembro de Grupo de Investigación';
+          break;
+        case TeamsGrade.EQUIPO_DE_ESTUDIANTES:
+          userTeamMembership = 'Asesor de Proyecto';
+          break;
+        case TeamsGrade.SIN_GRADO:
+          userTeamMembership = isTeamLeader ? 'Líder de equipo' : 'Miembro de equipo';
+          break;
+        default:
+          throw new BadRequestException('El equipo tiene un grado no reconocido para la constancia.');
       }
+      defaultHours = isTeamLeader && grade !== TeamsGrade.EQUIPO_DE_ESTUDIANTES ? 6 : 3;
     }
 
-    const activeTeamMembers = project.team
-      ? await this.getActiveTeamMembers(project.team as unknown as Types.ObjectId)
-      : [];
+    const activeTeamMembers = await this.getProjectParticipants(project);
 
     const names = (values: { name: string }[] | undefined) => (values || []).map((v) => v.name);
     const statusLabels: Record<ProjectStatus, string> = {
@@ -189,9 +214,10 @@ export class DocumentsService {
     recognitionType: RecognitionType = RecognitionType.CONSTANCIA,
     customUserName?: string,
     customHours?: number,
+    useTeamRoles = false,
   ) {
     const { user, project, userName, content } = await this.buildContent({
-      userId, projectId, issuedAt, folio, year, recognitionType, customUserName, customHours,
+      userId, projectId, issuedAt, folio, year, recognitionType, customUserName, customHours, useTeamRoles,
     });
     const pdf = await renderRecognition(content);
     return { user, project, userName, pdf, recognitionType, customUserName, customHours };
@@ -211,39 +237,34 @@ export class DocumentsService {
       recognitionType: recognition.recognitionType || RecognitionType.CONSTANCIA,
       customUserName: recognition.customUserName,
       customHours: recognition.customHours,
+      useTeamRoles: recognition.useTeamRoles ?? false,
       checkEligibility: false, // downloading an existing document shouldn't fail if eligibility changed
     });
 
     return renderRecognitionDocx(content);
   }
 
-  private async getActiveTeamMembers(teamId: Types.ObjectId | string): Promise<{ name: string; type: string }[]> {
-    const team = await this.teams.findById(teamId);
-    if (!team || !team.memberships) return [];
-
-    const userIds = team.memberships.map(m => m.user);
+  private async getProjectParticipants(project: Project): Promise<{ name: string; type: string }[]> {
+    const excluded = new Set((project.excludedTeamMemberships ?? []).map(this.id));
+    const ownerId = this.id(project.owner);
+    const memberships = (project.team?.memberships ?? []).filter((membership) =>
+      (membership.status == null || membership.status.trim().toUpperCase() === 'ACTIVE') &&
+      (this.id(membership.user) === ownerId || !excluded.has(this.id(membership._id))),
+    );
+    const userIds = project.team
+      ? memberships.map(m => m.user)
+      : [project.owner, ...(project.individualParticipants ?? [])];
     const users = await this.users.find({ _id: { $in: userIds } }).select('givenName familyName type');
     const userMap = new Map(users.map(u => [u._id.toString(), u]));
-
-    return team.memberships
-      .map((m) => {
-        let userId: string;
-        if (typeof m.user === 'string') {
-          userId = m.user;
-        } else if (typeof m.user === 'object' && m.user && '_id' in m.user) {
-          userId = (m.user as any)._id?.toString() || '';
-        } else {
-          userId = m.user.toString();
-        }
-        const user = userMap.get(userId);
-        return {
-          name: user?.givenName && user?.familyName
-            ? `${user.givenName} ${user.familyName}`
-            : 'Usuario desconocido',
-          type: user?.type === UserType.MAESTRO ? 'maestro' : 'estudiante',
-        };
-      })
-      .filter((m) => m.name !== 'Usuario desconocido');
+    return [...new Set(userIds.map(this.id).filter((id): id is string => id !== null))]
+      .flatMap((id) => {
+        const user = userMap.get(id);
+        if (!user?.givenName || !user.familyName) return [];
+        return [{
+          name: `${user.givenName} ${user.familyName}`,
+          type: typeof user.type === 'string' ? user.type.toLowerCase() : 'tipo no especificado',
+        }];
+      });
   }
 
   private async upload(pdf: Buffer): Promise<Types.ObjectId> {
@@ -283,6 +304,7 @@ export class DocumentsService {
       recognitionType,
       dto.customUserName,
       dto.customHours,
+      dto.useTeamRoles ?? false,
     );
     const fileId = await this.upload(pdf);
     try {
@@ -300,6 +322,7 @@ export class DocumentsService {
         recognitionType,
         customUserName,
         customHours,
+        useTeamRoles: dto.useTeamRoles ?? false,
       });
     } catch (error) {
       await this.cleanup(fileId);
@@ -325,6 +348,7 @@ export class DocumentsService {
 
     const recognitionType = dto?.recognitionType || existing.recognitionType || RecognitionType.CONSTANCIA;
     const folio = dto?.folio ? dto.folio.toUpperCase() : existing.folio;
+    const useTeamRoles = dto?.useTeamRoles ?? existing.useTeamRoles ?? false;
 
     const { user, project, userName, pdf } = await this.prepare(
       existing.userId.toString(),
@@ -335,6 +359,7 @@ export class DocumentsService {
       recognitionType,
       dto?.customUserName || existing.customUserName,
       dto?.customHours || existing.customHours,
+      useTeamRoles,
     );
     const fileId = await this.upload(pdf);
     let updated: Recognition | null;
@@ -348,6 +373,7 @@ export class DocumentsService {
         projectName: project.name,
         fileId,
         recognitionType,
+        useTeamRoles,
       };
       if (dto) {
         updateData.folio = folio;

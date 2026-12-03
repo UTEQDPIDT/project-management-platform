@@ -1,4 +1,4 @@
-import { IsMongoId, IsString, Matches, MaxLength, IsEnum, IsOptional, IsNumber, Min, Max } from 'class-validator';
+import { IsMongoId, IsString, Matches, MaxLength, IsEnum, IsOptional, IsNumber, IsBoolean, Min, Max } from 'class-validator';
 import { RecognitionType } from '@repo/types';
 
 export class CreateRecognitionDto {
@@ -16,6 +16,10 @@ export class CreateRecognitionDto {
   @IsEnum(RecognitionType)
   @IsOptional()
   recognitionType?: RecognitionType;
+
+  @IsBoolean()
+  @IsOptional()
+  useTeamRoles?: boolean;
 
   @IsString()
   @MaxLength(200)
@@ -39,6 +43,10 @@ export class UpdateRecognitionDto {
   @IsEnum(RecognitionType)
   @IsOptional()
   recognitionType?: RecognitionType;
+
+  @IsBoolean()
+  @IsOptional()
+  useTeamRoles?: boolean;
 
   @IsString()
   @MaxLength(200)

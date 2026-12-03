@@ -30,7 +30,14 @@ const USER_TYPE_BADGE_MAP: Record<UserType, AppBadgeVariant> = {
 
 const TEAM_GRADE_BADGE_MAP: Record<TeamsGrade, AppBadgeVariant> = {
   [TeamsGrade.GRUPO_DE_INVESTIGACION]: 'purple',
+  [TeamsGrade.EQUIPO_DE_ESTUDIANTES]: 'blue',
   [TeamsGrade.SIN_GRADO]: 'gray',
+};
+
+export const TEAM_GRADE_DESCRIPTIONS: Record<TeamsGrade, string> = {
+  [TeamsGrade.GRUPO_DE_INVESTIGACION]: 'Equipo conformado por maestros investigadores.',
+  [TeamsGrade.EQUIPO_DE_ESTUDIANTES]: 'Equipo conformado principalmente por alumnos y con maestros como asesores.',
+  [TeamsGrade.SIN_GRADO]: 'Equipo sin grado asignado.',
 };
 
 const PROJECT_STATUS_BADGE_MAP: Record<ProjectStatus, BadgePresentation> = {
