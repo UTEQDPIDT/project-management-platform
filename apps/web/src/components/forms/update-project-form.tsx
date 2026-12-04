@@ -463,7 +463,7 @@ export function UpdateProjectForm({ project }: UpdateProjectFormProps) {
                       <FieldContent>
                         <FieldLabel>Subir informe financiero (PDF)</FieldLabel>
                         <FieldDescription>
-                          Sube el informe financiero del proyecto (máximo 2 MB).
+                          Sube el informe financiero del proyecto (máximo 5 MB).
                         </FieldDescription>
                       </FieldContent>
 
@@ -484,7 +484,7 @@ export function UpdateProjectForm({ project }: UpdateProjectFormProps) {
                               Arrastra el archivo aquí
                             </p>
                             <p className="text-muted-foreground text-xs">
-                              o haz click para buscar (max 2 MB)
+                              o haz click para buscar (max 5 MB)
                             </p>
                           </div>
                           <FileUploadTrigger asChild>

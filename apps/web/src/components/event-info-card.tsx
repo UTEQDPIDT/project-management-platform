@@ -227,7 +227,7 @@ export default function EventInfoCard({ event }: EventInfoCardProps) {
                               Arrastra el archivo aquí
                             </p>
                             <p className="text-muted-foreground text-xs">
-                              o haz click para buscar (max 2 MB)
+                              o haz click para buscar (max 5 MB)
                             </p>
                           </div>
                           <FileUploadTrigger>
@@ -304,7 +304,7 @@ export default function EventInfoCard({ event }: EventInfoCardProps) {
                               Arrastra el archivo aquí
                             </p>
                             <p className="text-muted-foreground text-xs">
-                              o haz click para buscar (max 2 MB)
+                              o haz click para buscar (max 5 MB)
                             </p>
                           </div>
                           <FileUploadTrigger>

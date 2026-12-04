@@ -505,7 +505,7 @@ export function CreateProjectForm() {
                   <FieldContent>
                     <FieldLabel>Informe financiero (PDF)</FieldLabel>
                     <FieldDescription>
-                      Sube el informe financiero del proyecto (máximo 2 MB).
+                      Sube el informe financiero del proyecto (máximo 5 MB).
                     </FieldDescription>
                     <FieldDescription>
                       Nota: En caso de no contar con el reporte financiero, dejar vacío y subirlo posteriormente en la parte de información del proyecto.
@@ -529,7 +529,7 @@ export function CreateProjectForm() {
                           Arrastra el archivo aquí
                         </p>
                         <p className="text-muted-foreground text-xs">
-                          o haz click para buscar (max 2 MB)
+                          o haz click para buscar (max 5 MB)
                         </p>
                       </div>
                       <FileUploadTrigger asChild>
