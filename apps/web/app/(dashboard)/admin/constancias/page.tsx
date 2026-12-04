@@ -75,6 +75,7 @@ export default function ConstanciasPage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Recognition | null>(null);
+  const [deleting, setDeleting] = useState<Recognition | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const recognitions = useQuery({
     queryKey: ['recognitions'],
@@ -321,7 +322,7 @@ export default function ConstanciasPage() {
               <DropdownMenuItem onSelect={() => void downloadFile(recognition)}><Download /> Descargar editable</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setRefreshing(recognition)}><RefreshCw /> Actualizar documento</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => openEdit(recognition)}><Edit /> Modificar datos</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => delete_.mutate(recognition._id)} variant="destructive"><Trash2 /> Eliminar constancia</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDeleting(recognition)} variant="destructive"><Trash2 /> Eliminar constancia</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         );
@@ -462,6 +463,28 @@ export default function ConstanciasPage() {
             <Button type="button" variant="outline" disabled={refresh.isPending} onClick={() => setRefreshing(null)}>Cancelar</Button>
             <Button type="button" disabled={refresh.isPending} onClick={() => { if (refreshing) refresh.mutate(refreshing._id); }}>
               {refresh.isPending ? 'Actualizando...' : 'Actualizar documento'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(deleting)} onOpenChange={(isOpen) => { if (!isOpen && !delete_.isPending) setDeleting(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Eliminar: {deleting?.folio}/{deleting?.year}</DialogTitle>
+            <DialogDescription>
+              ¿Seguro deseas eliminar esta constancia? Esta es una acción irreversible.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={delete_.isPending} onClick={() => setDeleting(null)}>Cancelar</Button>
+            <Button
+              disabled={delete_.isPending}
+              variant="destructive"
+              onClick={() => {
+                if (deleting) delete_.mutate(deleting._id);
+              }}
+            >
+              {delete_.isPending ? 'Eliminando...' : 'Eliminar'}
             </Button>
           </DialogFooter>
         </DialogContent>
