@@ -156,6 +156,16 @@ export function CreateProjectForm() {
     name: 'activities',
   });
   const isFunded = form.watch('isFunded');
+  const impactAreasSelected = form.watch('impactAreas') ?? [];
+  
+  // Check if specific impact areas are selected by matching names
+  const showSustainableObjectives = impactAreas && impactAreas.some((area: SeedCategory) => 
+    area.name === 'Objetivos de Desarrollo Sustentable (ODS)' && impactAreasSelected.includes(area._id)
+  );
+  
+  const showPrioritiesPND = impactAreas && impactAreas.some((area: SeedCategory) =>
+    area.name === 'Prioridades Nacionales del PND Sección SEHCITI' && impactAreasSelected.includes(area._id)
+  );
 
   const onFinancialFileValidate = useCallback((file: File): string | null => {
     if (!file.type.endsWith('pdf')) {
@@ -228,7 +238,7 @@ export function CreateProjectForm() {
                 name="name"
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor={field.name}>Nombre *</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>Nombre*</FieldLabel>
                     <InputGroup>
                       <InputGroupInput
                         {...field}
@@ -291,7 +301,7 @@ export function CreateProjectForm() {
                         {...field}
                         id={field.name}
                         aria-invalid={fieldState.invalid}
-                        placeholder="e.g. CONCYTEQ"
+                        placeholder="e.g. 'CONCYTEQ' o 'UTEQ'"
                       />
                     </InputGroup>
                     {fieldState.invalid && (
@@ -306,7 +316,10 @@ export function CreateProjectForm() {
                 name="trlRating"
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor={field.name}>TRL Inicial*</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>Autoevaluación TRL*</FieldLabel>
+                    <FieldDescription>
+                      Autoevaluación del nivel de madurez tecnológica del proyecto. El valor por defecto es 1.
+                    </FieldDescription>
                     <InputGroup className='border border-gray-300'>
                       <InputGroupInput
                         {...field}
@@ -325,10 +338,7 @@ export function CreateProjectForm() {
                             <div className="flex flex-col gap-2">
                               <DialogTitle>Evaluación TRL</DialogTitle>
                               <DialogDescription>
-                                Esta encuesta evaluará la madurez del proyecto
-                                en estándares establecidos por la NASA. Haz
-                                Check en todas las casillas que apliquen al
-                                proyecto.
+                                Esta encuesta evaluará la madurez del proyecto en estándares establecidos por la NASA. Marca todas las casillas que apliquen al proyecto.
                               </DialogDescription>
                             </div>
                             <Separator />
@@ -422,7 +432,7 @@ export function CreateProjectForm() {
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel htmlFor="program">
-                    Programa del proyecto *
+                    Programa*
                   </FieldLabel>
                   <Select
                     value={field.value ?? ''}
@@ -459,8 +469,8 @@ export function CreateProjectForm() {
 
         <Card>
           <CardHeader>
-            <CardTitle>El Proyecto recibio o recibirá financiamiento</CardTitle>
-            <CardDescription>Selecciona si el proyecto recibió o recibirá financiamiento.</CardDescription>
+            <CardTitle>Proyecto con financiamiento</CardTitle>
+            <CardDescription>Si el proyecto es financiado, se deberá subir el informe financiero correspondiente.</CardDescription>
           </CardHeader>
           <CardContent>
             <FieldGroup>
@@ -508,7 +518,7 @@ export function CreateProjectForm() {
                       Sube el informe financiero del proyecto (máximo 5 MB).
                     </FieldDescription>
                     <FieldDescription>
-                      Nota: En caso de no contar con el reporte financiero, dejar vacío y subirlo posteriormente en la parte de información del proyecto.
+                      Nota: En caso de no contar con el reporte financiero, dejar vacío y subirlo posteriormente en la sección de información del proyecto.
                     </FieldDescription>
                   </FieldContent>
 
@@ -619,8 +629,7 @@ export function CreateProjectForm() {
                           Impactos temáticos transversales
                         </FieldLabel>
                         <FieldDescription>
-                          Selecciona los impactos temáticos transversales que
-                          apliquen al proyecto.
+                          Selecciona los impactos que apliquen al proyecto (Los <strong>{`ODS`}</strong> y <strong>{`PND`}</strong> muestran opciones adicionales).
                         </FieldDescription>
                       </FieldContent>
                       <Popover>
@@ -683,159 +692,163 @@ export function CreateProjectForm() {
                 }}
               />
 
-              <Controller
-                control={form.control}
-                name="prioritiesPND"
-                render={({ field }) => {
-                  const value = field.value ?? [];
+              {showPrioritiesPND && (
+                <Controller
+                  control={form.control}
+                  name="prioritiesPND"
+                  render={({ field }) => {
+                    const value = field.value ?? [];
 
-                  return (
-                    <FieldGroup>
-                      <FieldContent>
-                        <FieldLabel>
-                          Prioridades Nacionales del PND Sección SEHCITI
-                        </FieldLabel>
-                        <FieldDescription>
-                          Selecciona las Prioridades Nacionales del PND Sección
-                          SEHCITI que aplican al proyecto.
-                        </FieldDescription>
-                      </FieldContent>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            role="combobox"
-                            className="w-full justify-between font-normal"
-                          >
-                            {value.length ? (
-                              `${value.length} seleccionados`
-                            ) : (
-                              <span className="text-muted-foreground">
-                                Sin selección
-                              </span>
-                            )}
-                            <ChevronsUpDown className="ml-2 h-4 w-4 opacity-50" />
-                          </Button>
-                        </PopoverTrigger>
-
-                        <PopoverContent className="w-full p-0 border border-gray-400">
-                          <Command>
-                            <CommandGroup>
-                              {loadingPndPriorities ? (
-                                <CommandItem disabled>Cargando</CommandItem>
+                    return (
+                      <FieldGroup>
+                        <FieldContent>
+                          <FieldLabel>
+                            Prioridades Nacionales del PND Sección SEHCITI
+                          </FieldLabel>
+                          <FieldDescription>
+                            Selecciona las Prioridades Nacionales del PND Sección
+                            SEHCITI que aplican al proyecto.
+                          </FieldDescription>
+                        </FieldContent>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button
+                              variant="outline"
+                              role="combobox"
+                              className="w-full justify-between font-normal"
+                            >
+                              {value.length ? (
+                                `${value.length} seleccionados`
                               ) : (
-                                pndPriorities.map((priority: SeedCategory) => {
-                                  const selected = value.includes(priority._id);
-
-                                  return (
-                                    <CommandItem
-                                      key={priority._id}
-                                      onSelect={() => {
-                                        field.onChange(
-                                          selected
-                                            ? value.filter(
-                                                (v) => v !== priority._id,
-                                              )
-                                            : [...value, priority._id],
-                                        );
-                                      }}
-                                      className="flex justify-between cursor-pointer"
-                                    >
-                                      {priority.name}
-                                      <Check
-                                        className={`mr-2 h-4 w-4 ${
-                                          selected ? 'opacity-100' : 'opacity-0'
-                                        }`}
-                                      />
-                                    </CommandItem>
-                                  );
-                                })
+                                <span className="text-muted-foreground">
+                                  Sin selección
+                                </span>
                               )}
-                            </CommandGroup>
-                          </Command>
-                        </PopoverContent>
-                      </Popover>
-                    </FieldGroup>
-                  );
-                }}
-              />
+                              <ChevronsUpDown className="ml-2 h-4 w-4 opacity-50" />
+                            </Button>
+                          </PopoverTrigger>
 
-              <Controller
-                control={form.control}
-                name="sustainableObjectives"
-                render={({ field }) => {
-                  const value = field.value ?? [];
+                          <PopoverContent className="w-full p-0 border border-gray-400">
+                            <Command>
+                              <CommandGroup>
+                                {loadingPndPriorities ? (
+                                  <CommandItem disabled>Cargando</CommandItem>
+                                ) : (
+                                  pndPriorities.map((priority: SeedCategory) => {
+                                    const selected = value.includes(priority._id);
 
-                  return (
-                    <FieldGroup>
-                      <FieldContent>
-                        <FieldLabel>
-                          Objetivos de Desarrollo Sustentable
-                        </FieldLabel>
-                        <FieldDescription>
-                          Selecciona, si aplica, los objetivos de desarrollo
-                          sustentable que apliquen al proyecto.
-                        </FieldDescription>
-                      </FieldContent>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            role="combobox"
-                            className="w-full justify-between font-normal"
-                          >
-                            {value.length ? (
-                              `${value.length} seleccionados`
-                            ) : (
-                              <span className="text-muted-foreground">
-                                Sin selección
-                              </span>
-                            )}
-                            <ChevronsUpDown className="ml-2 h-4 w-4 opacity-50" />
-                          </Button>
-                        </PopoverTrigger>
+                                    return (
+                                      <CommandItem
+                                        key={priority._id}
+                                        onSelect={() => {
+                                          field.onChange(
+                                            selected
+                                              ? value.filter(
+                                                  (v) => v !== priority._id,
+                                                )
+                                              : [...value, priority._id],
+                                          );
+                                        }}
+                                        className="flex justify-between cursor-pointer"
+                                      >
+                                        {priority.name}
+                                        <Check
+                                          className={`mr-2 h-4 w-4 ${
+                                            selected ? 'opacity-100' : 'opacity-0'
+                                          }`}
+                                        />
+                                      </CommandItem>
+                                    );
+                                  })
+                                )}
+                              </CommandGroup>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
+                      </FieldGroup>
+                    );
+                  }}
+                />
+              )}
 
-                        <PopoverContent className="w-full p-0 border border-gray-400">
-                          <Command>
-                            <CommandGroup>
-                              {loadingSustainableGoals ? (
-                                <CommandItem disabled>Cargando</CommandItem>
+              {showSustainableObjectives && (
+                <Controller
+                  control={form.control}
+                  name="sustainableObjectives"
+                  render={({ field }) => {
+                    const value = field.value ?? [];
+
+                    return (
+                      <FieldGroup>
+                        <FieldContent>
+                          <FieldLabel>
+                            Objetivos de Desarrollo Sustentable
+                          </FieldLabel>
+                          <FieldDescription>
+                            Selecciona los objetivos de desarrollo
+                            sustentable que apliquen al proyecto.
+                          </FieldDescription>
+                        </FieldContent>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button
+                              variant="outline"
+                              role="combobox"
+                              className="w-full justify-between font-normal"
+                            >
+                              {value.length ? (
+                                `${value.length} seleccionados`
                               ) : (
-                                sustainableGoals.map((goal: SeedCategory) => {
-                                  const selected = value.includes(goal._id);
-
-                                  return (
-                                    <CommandItem
-                                      key={goal._id}
-                                      onSelect={() => {
-                                        field.onChange(
-                                          selected
-                                            ? value.filter(
-                                                (v) => v !== goal._id,
-                                              )
-                                            : [...value, goal._id],
-                                        );
-                                      }}
-                                      className="flex justify-between cursor-pointer"
-                                    >
-                                      {goal.name}
-                                      <Check
-                                        className={`mr-2 h-4 w-4 ${
-                                          selected ? 'opacity-100' : 'opacity-0'
-                                        }`}
-                                      />
-                                    </CommandItem>
-                                  );
-                                })
+                                <span className="text-muted-foreground">
+                                  Sin selección
+                                </span>
                               )}
-                            </CommandGroup>
-                          </Command>
-                        </PopoverContent>
-                      </Popover>
-                    </FieldGroup>
-                  );
-                }}
-              />
+                              <ChevronsUpDown className="ml-2 h-4 w-4 opacity-50" />
+                            </Button>
+                          </PopoverTrigger>
+
+                          <PopoverContent className="w-full p-0 border border-gray-400">
+                            <Command>
+                              <CommandGroup>
+                                {loadingSustainableGoals ? (
+                                  <CommandItem disabled>Cargando</CommandItem>
+                                ) : (
+                                  sustainableGoals.map((goal: SeedCategory) => {
+                                    const selected = value.includes(goal._id);
+
+                                    return (
+                                      <CommandItem
+                                        key={goal._id}
+                                        onSelect={() => {
+                                          field.onChange(
+                                            selected
+                                              ? value.filter(
+                                                  (v) => v !== goal._id,
+                                                )
+                                              : [...value, goal._id],
+                                          );
+                                        }}
+                                        className="flex justify-between cursor-pointer"
+                                      >
+                                        {goal.name}
+                                        <Check
+                                          className={`mr-2 h-4 w-4 ${
+                                            selected ? 'opacity-100' : 'opacity-0'
+                                          }`}
+                                        />
+                                      </CommandItem>
+                                    );
+                                  })
+                                )}
+                              </CommandGroup>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
+                      </FieldGroup>
+                    );
+                  }}
+                />
+              )}
 
               <InnovationLinesFields form={form} />
             </FieldGroup>
@@ -846,7 +859,7 @@ export function CreateProjectForm() {
           <CardHeader>
             <CardTitle>Actividades</CardTitle>
             <CardDescription>
-              El proyecto debe tener por lo menos 3 actividades clave.
+              El proyecto debe tener por lo menos <><strong>{3}</strong></> actividades clave. Una vez creado el proyecto, podrás establecer más detalles de cada actividad, como la fecha, responsables y evidencias correspondientes.
             </CardDescription>
           </CardHeader>
           <CardContent>

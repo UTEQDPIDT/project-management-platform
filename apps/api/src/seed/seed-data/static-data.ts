@@ -124,7 +124,7 @@ export const themedImpactAreaList: Partial<ThemedImpactArea>[] = [
     name: 'Divulgación científica para el fortalecimiento de la comunidad científica y acceso universal al conocimiento',
   },
   { name: 'Bien Común' },
-  { name: 'Objetivos de Desarrollo Sustentable' },
+  { name: 'Objetivos de Desarrollo Sustentable (ODS)' },
   { name: 'Prioridades Nacionales del PND Sección SEHCITI' },
 ];
 
