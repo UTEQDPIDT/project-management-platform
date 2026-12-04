@@ -184,7 +184,7 @@ export function UpdateProjectForm({ project }: UpdateProjectFormProps) {
       return 'Solo se aceptan PDFs';
     }
 
-    const MAX_SIZE = 2 * 1024 * 1024;
+    const MAX_SIZE = 5 * 1024 * 1024;
     if (file.size > MAX_SIZE) {
       return `El peso del archivo no debe exceder ${MAX_SIZE / (1024 * 1024)}MB`;
     }

@@ -405,7 +405,9 @@ export default function ConstanciasPage() {
                 <Checkbox id="use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
                 <Label htmlFor="use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
               </div>
-              <p className="text-sm text-muted-foreground">Sin esta opción se usan los roles de líder o miembro desarrollador del proyecto. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
+              <p className="text-sm text-muted-foreground">
+                Marca esta casilla si deseas usar los roles del equipo. Si no hay equipo asociado al proyecto, se mantienen los roles de proyecto por defecto.
+              </p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
@@ -486,7 +488,7 @@ export default function ConstanciasPage() {
                 <Checkbox id="edit-use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
                 <Label htmlFor="edit-use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
               </div>
-              <p className="text-sm text-muted-foreground">Sin esta opción se usan los roles de líder o miembro desarrollador del proyecto. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
+              <p className="text-sm text-muted-foreground">Marca esta casilla si deseas usar los roles del equipo. Si no hay equipo asociado al proyecto, se mantienen los roles de proyecto por defecto.</p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
