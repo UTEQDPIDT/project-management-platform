@@ -8,10 +8,6 @@ const attendanceSchema = z
     men: z.number().int().min(0),
     women: z.number().int().min(0),
   })
-  .refine((data) => data.men + data.women <= data.totalParticipants, {
-    message: 'La suma de hombres y mujeres no puede exceder el total de participantes',
-    path: ['totalParticipants'],
-  })
   .optional();
 
 export const eventSchema = z.object({
@@ -29,4 +25,13 @@ export const eventSchema = z.object({
   acceptsProducts: z.boolean(),
   participants: z.array(mongoId),
   attendance: attendanceSchema,
-});
+})
+  .refine(
+    (data) =>
+      !(data.startDate instanceof Date && data.endDate instanceof Date) ||
+      data.endDate >= data.startDate,
+    {
+      message: 'La fecha de término no puede ser anterior a la fecha de inicio',
+      path: ['endDate'],
+    },
+  );
