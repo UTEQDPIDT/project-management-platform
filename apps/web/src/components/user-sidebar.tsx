@@ -1,6 +1,6 @@
 'use client';
 
-import { House, Users, Folder, Calendar, Shapes } from 'lucide-react';
+import { House, Users, Folder, Calendar, Shapes, Award } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -29,6 +29,7 @@ const items = [
     icon: Shapes,
   },
   { title: 'Eventos', url: '/user/eventos', icon: Calendar },
+  { title: 'Certificaciones', url: '/user/certificaciones', icon: Award },
 ];
 
 export function UserSidebar() {

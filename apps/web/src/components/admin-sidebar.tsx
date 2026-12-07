@@ -11,6 +11,7 @@ import {
   Shapes,
   List,
   FileText,
+  Award,
 } from 'lucide-react';
 import {
   Sidebar,
@@ -43,6 +44,7 @@ const items = [
   { title: 'Métricas', url: '/admin/metrics-dashboard', icon: BarChart4 },
   { title: 'Catálogos', url: '/admin/catalogos', icon: List },
   { title: 'Constancias', url: '/admin/constancias', icon: FileText },
+  { title: 'Certificaciones', url: '/admin/certificaciones', icon: Award },
 ];
 
 export function AdminSidebar() {

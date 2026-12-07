@@ -87,6 +87,15 @@ Swagger documentation is available at:
 http://localhost:3001/api/docs
 ```
 
+### Certifications
+
+Authenticated users can register their own certification with `POST /certifications`
+(multipart fields `academy`, `issuer`, `software`, `level`, `issueDate` in
+`YYYY-MM-DD` format, and `file`). PDFs are limited to 5 MiB. `GET /certifications`
+returns only the caller's records, or all records for administrators.
+`GET /certifications/:id/file` downloads the PDF for its owner or an administrator.
+The initial catalog values are defined in `packages/types/src/certification.type.ts`.
+
 ### Project participants and metrics
 
 The project owner or an administrator can use `PATCH /projects/:id/members`
