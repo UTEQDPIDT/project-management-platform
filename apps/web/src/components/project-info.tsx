@@ -98,7 +98,7 @@ export function ProjectInfo({ project, progress }: ProjectInfoProps) {
         if (!file.type.endsWith('pdf')) {
           return 'Solo se aceptan PDFs';
         }
-        const MAX_SIZE = 2 * 1024 * 1024;
+        const MAX_SIZE = 5 * 1024 * 1024;
         if (file.size > MAX_SIZE) {
           return `El peso del archivo no debe exceder ${MAX_SIZE / (1024 * 1024)}MB`;
         }
@@ -383,7 +383,7 @@ export function ProjectInfo({ project, progress }: ProjectInfoProps) {
                             Arrastra el archivo aquí
                           </p>
                           <p className="text-muted-foreground text-xs">
-                            o haz click para buscar (max 2 MB)
+                            o haz click para buscar (max 5 MB)
                           </p>
                         </div>
                         <FileUploadTrigger asChild>

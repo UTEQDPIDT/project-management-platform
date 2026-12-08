@@ -75,6 +75,7 @@ export default function ConstanciasPage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Recognition | null>(null);
+  const [deleting, setDeleting] = useState<Recognition | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const recognitions = useQuery({
     queryKey: ['recognitions'],
@@ -321,7 +322,7 @@ export default function ConstanciasPage() {
               <DropdownMenuItem onSelect={() => void downloadFile(recognition)}><Download /> Descargar editable</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setRefreshing(recognition)}><RefreshCw /> Actualizar documento</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => openEdit(recognition)}><Edit /> Modificar datos</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => delete_.mutate(recognition._id)} variant="destructive"><Trash2 /> Eliminar constancia</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDeleting(recognition)} variant="destructive"><Trash2 /> Eliminar constancia</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         );
@@ -405,7 +406,9 @@ export default function ConstanciasPage() {
                 <Checkbox id="use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
                 <Label htmlFor="use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
               </div>
-              <p className="text-sm text-muted-foreground">Sin esta opción se usan los roles de líder o miembro desarrollador del proyecto. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
+              <p className="text-sm text-muted-foreground">
+                Marca esta casilla si deseas usar los roles del equipo. Si no hay equipo asociado al proyecto, se mantienen los roles de proyecto por defecto.
+              </p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
@@ -464,6 +467,28 @@ export default function ConstanciasPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <Dialog open={Boolean(deleting)} onOpenChange={(isOpen) => { if (!isOpen && !delete_.isPending) setDeleting(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Eliminar: {deleting?.folio}/{deleting?.year}</DialogTitle>
+            <DialogDescription>
+              ¿Seguro deseas eliminar esta constancia? Esta es una acción irreversible.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={delete_.isPending} onClick={() => setDeleting(null)}>Cancelar</Button>
+            <Button
+              disabled={delete_.isPending}
+              variant="destructive"
+              onClick={() => {
+                if (deleting) delete_.mutate(deleting._id);
+              }}
+            >
+              {delete_.isPending ? 'Eliminando...' : 'Eliminar'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={Boolean(editing)} onOpenChange={(isOpen) => { if (!isOpen && !update.isPending) setEditing(null); }}>
         <DialogContent className="grid-cols-1 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -486,7 +511,7 @@ export default function ConstanciasPage() {
                 <Checkbox id="edit-use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
                 <Label htmlFor="edit-use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
               </div>
-              <p className="text-sm text-muted-foreground">Sin esta opción se usan los roles de líder o miembro desarrollador del proyecto. Si no hay equipo o el docente no pertenece a él, se usa su rol de proyecto.</p>
+              <p className="text-sm text-muted-foreground">Marca esta casilla si deseas usar los roles del equipo. Si no hay equipo asociado al proyecto, se mantienen los roles de proyecto por defecto.</p>
             </div>
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">

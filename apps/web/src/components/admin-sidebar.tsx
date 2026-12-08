@@ -8,7 +8,6 @@ import {
   Folder,
   File,
   BarChart4,
-  BarChart2,
   Shapes,
   List,
   FileText,
@@ -41,8 +40,7 @@ const items = [
   },
   { title: 'Eventos', url: '/admin/eventos', icon: Calendar },
   { title: 'Archivos', url: '/admin/archivos', icon: File },
-  { title: 'Eventos Métricas', url: '/admin/event-dashboard', icon: BarChart4 },
-  { title: 'Proyectos Métricas', url: '/admin/projects-dashboard', icon: BarChart2 },
+  { title: 'Métricas', url: '/admin/metrics-dashboard', icon: BarChart4 },
   { title: 'Catálogos', url: '/admin/catalogos', icon: List },
   { title: 'Constancias', url: '/admin/constancias', icon: FileText },
 ];

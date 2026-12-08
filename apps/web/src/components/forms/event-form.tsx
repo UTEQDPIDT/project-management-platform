@@ -1,10 +1,11 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 
 import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 
 import { useCreateEvent } from '@/hooks/events';
 import { useUpdateEvent } from '@/hooks/events/use-update-event';
@@ -115,6 +116,21 @@ export default function EventForm({ event }: EventFormProps) {
     },
   });
 
+  const menCount = useWatch({
+    control: form.control,
+    name: 'attendance.men',
+  });
+
+  const womenCount = useWatch({
+    control: form.control,
+    name: 'attendance.women',
+  });
+
+  useEffect(() => {
+    const total = (menCount || 0) + (womenCount || 0);
+    form.setValue('attendance.totalParticipants', total);
+  }, [menCount, womenCount, form]);
+
   /**
    * HANDLERS
    */
@@ -123,11 +139,17 @@ export default function EventForm({ event }: EventFormProps) {
       const cleanedData = {
         ...data,
         organization: data.organization === '' ? undefined : data.organization,
-        attendance: data.attendance ?? {
-          totalParticipants: 0,
-          men: 0,
-          women: 0,
-        },
+        attendance: data.attendance
+          ? {
+              ...data.attendance,
+              totalParticipants:
+                (data.attendance.men || 0) + (data.attendance.women || 0),
+            }
+          : {
+              totalParticipants: 0,
+              men: 0,
+              women: 0,
+            },
       };
 
       if (event) {
@@ -303,7 +325,13 @@ export default function EventForm({ event }: EventFormProps) {
                     <FieldLabel htmlFor={field.name}>
                       Fecha de inicio *
                     </FieldLabel>
-                    <DatePicker date={field.value} onChange={field.onChange} />
+                    <DatePicker
+                      date={field.value}
+                      onChange={(date) => {
+                        field.onChange(date);
+                        if (form.getValues('endDate')) form.trigger('endDate');
+                      }}
+                    />
                     {fieldState.invalid && (
                       <FieldError errors={[fieldState.error]} />
                     )}
@@ -346,12 +374,6 @@ export default function EventForm({ event }: EventFormProps) {
 
               return (
                 <FieldGroup>
-                  <FieldContent>
-                    <FieldLabel>Organizadores</FieldLabel>
-                    <FieldDescription>
-                      Usuarios que forman parte del comité organizador.
-                    </FieldDescription>
-                  </FieldContent>
                   <Popover>
                     <PopoverTrigger asChild>
                       <Button
@@ -432,30 +454,6 @@ export default function EventForm({ event }: EventFormProps) {
         </CardHeader>
         <CardContent>
           <FieldGroup>
-            <Controller
-              control={form.control}
-              name="attendance.totalParticipants"
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>Total de asistentes</FieldLabel>
-                  <InputGroup>
-                    <InputGroupInput
-                      {...field}
-                      id={field.name}
-                      type="number"
-                      min={0}
-                      placeholder="Ej: 100"
-                      value={field.value ?? 0}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        field.onChange(value === '' ? 0 : Number(value));
-                      }}
-                    />
-                  </InputGroup>
-                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-                </Field>
-              )}
-            />
 
             <Controller
               control={form.control}
@@ -506,6 +504,17 @@ export default function EventForm({ event }: EventFormProps) {
                 </Field>
               )}
             />
+
+            <div className="p-4 bg-muted rounded-md border border-border">
+              <div className="text-sm font-medium text-muted-foreground">
+                Total de asistentes
+              </div>
+              <div className="text-2xl font-bold mt-2">
+                {(form.watch('attendance.men') || 0) +
+                  (form.watch('attendance.women') || 0)}
+              </div>
+            </div>
+
           </FieldGroup>
         </CardContent>
       </Card>
