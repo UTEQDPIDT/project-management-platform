@@ -34,17 +34,13 @@ const items = [
   { title: 'Usuarios', url: '/admin/usuarios', icon: Contact },
   { title: 'Equipos o Grupos', url: '/admin/equipos', icon: Users },
   { title: 'Proyectos', url: '/admin/proyectos', icon: Folder },
-  {
-    title: 'Productos Independientes',
-    url: '/admin/productos-independientes',
-    icon: Shapes,
-  },
+  { title: 'Productos Independientes', url: '/admin/productos-independientes', icon: Shapes },
   { title: 'Eventos', url: '/admin/eventos', icon: Calendar },
+  { title: 'Certificaciones', url: '/admin/certificaciones', icon: Award },
   { title: 'Archivos', url: '/admin/archivos', icon: File },
   { title: 'Métricas', url: '/admin/metrics-dashboard', icon: BarChart4 },
   { title: 'Catálogos', url: '/admin/catalogos', icon: List },
   { title: 'Constancias', url: '/admin/constancias', icon: FileText },
-  { title: 'Certificaciones', url: '/admin/certificaciones', icon: Award },
 ];
 
 export function AdminSidebar() {

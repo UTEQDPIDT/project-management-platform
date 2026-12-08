@@ -1,24 +1,28 @@
-import { IsDateString, IsIn, Matches } from 'class-validator';
 import {
-  CERTIFICATION_ACADEMIES,
-  CERTIFICATION_ISSUERS,
-  CERTIFICATION_LEVELS,
-  CERTIFICATION_SOFTWARE,
-  CertificationAcademy,
-  CertificationIssuer,
-  CertificationLevel,
-  CertificationSoftware,
-} from '@repo/types';
+  IsDateString,
+  IsIn,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
+import { CERTIFICATION_LEVELS, CertificationLevel } from '@repo/types';
 
 export class CreateCertificationDto {
-  @IsIn(CERTIFICATION_ACADEMIES)
-  academy: CertificationAcademy;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  academy: string;
 
-  @IsIn(CERTIFICATION_ISSUERS)
-  issuer: CertificationIssuer;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  issuer: string;
 
-  @IsIn(CERTIFICATION_SOFTWARE)
-  software: CertificationSoftware;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  software: string;
 
   @IsIn(CERTIFICATION_LEVELS)
   level: CertificationLevel;

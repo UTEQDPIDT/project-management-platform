@@ -3,10 +3,19 @@ export const CERTIFICATION_ISSUERS = ['PLM del Norte', 'Xcelerator'] as const;
 export const CERTIFICATION_SOFTWARE = ['Solid Edge', 'Tecnomatix'] as const;
 export const CERTIFICATION_LEVELS = ['1', '2', '3'] as const;
 
-export type CertificationAcademy = (typeof CERTIFICATION_ACADEMIES)[number];
-export type CertificationIssuer = (typeof CERTIFICATION_ISSUERS)[number];
-export type CertificationSoftware = (typeof CERTIFICATION_SOFTWARE)[number];
 export type CertificationLevel = (typeof CERTIFICATION_LEVELS)[number];
+
+export function certificationToday(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Mexico_City',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
 
 export interface CertificationRecord {
   _id: string;
@@ -16,9 +25,9 @@ export interface CertificationRecord {
     familyName: string;
     type: string;
   } | null;
-  academy: CertificationAcademy;
-  issuer: CertificationIssuer;
-  software: CertificationSoftware;
+  academy: string;
+  issuer: string;
+  software: string;
   level: CertificationLevel;
   issueDate: string;
 }

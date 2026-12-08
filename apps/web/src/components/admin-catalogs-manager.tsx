@@ -12,6 +12,7 @@ import {
   useThemedImpactAreas,
 } from '@/hooks/catalogs';
 import { useCatalogMutations } from '@/hooks/catalogs/use-catalog-mutations';
+import { useCertificationCatalog } from '@/hooks/catalogs/use-certification-catalog';
 import { CatalogEndpoint } from '@/services/catalogs-admin.service';
 import { Loader2, Pencil, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -299,8 +300,41 @@ export default function AdminCatalogsManager() {
   //const developmentLinesQuery = useDevelopmentLines();
   const sustainabilityGoalsQuery = useSustainableGoals();
   const projectProgramsQuery = useProjectPrograms();
+  const academiesQuery = useCertificationCatalog('academies');
+  const issuersQuery = useCertificationCatalog('issuers');
+  const softwareQuery = useCertificationCatalog('software');
 
   const sections: CatalogSection[] = [
+    {
+      id: 'certification-academies',
+      title: 'Academias de Certificaciones',
+      endpoint: 'certification/academies',
+      queryKey: 'certification/academies',
+      fieldName: 'name',
+      items: academiesQuery.data ?? [],
+      isLoading: academiesQuery.isLoading,
+      isError: academiesQuery.isError,
+    },
+    {
+      id: 'certification-issuers',
+      title: 'Emisores de Certificaciones',
+      endpoint: 'certification/issuers',
+      queryKey: 'certification/issuers',
+      fieldName: 'name',
+      items: issuersQuery.data ?? [],
+      isLoading: issuersQuery.isLoading,
+      isError: issuersQuery.isError,
+    },
+    {
+      id: 'certification-software',
+      title: 'Software de Certificaciones',
+      endpoint: 'certification/software',
+      queryKey: 'certification/software',
+      fieldName: 'name',
+      items: softwareQuery.data ?? [],
+      isLoading: softwareQuery.isLoading,
+      isError: softwareQuery.isError,
+    },
     {
       id: 'divisions',
       title: 'Divisiones',

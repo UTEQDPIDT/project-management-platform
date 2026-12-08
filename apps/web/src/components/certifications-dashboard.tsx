@@ -9,14 +9,13 @@ import { es } from 'date-fns/locale';
 import { Award, Eye, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CERTIFICATION_ACADEMIES,
-  CERTIFICATION_ISSUERS,
   CERTIFICATION_LEVELS,
-  CERTIFICATION_SOFTWARE,
   CertificationRecord,
+  certificationToday,
   UserType,
 } from '@repo/types';
 import { api } from '@/lib/axios';
+import { useCertificationCatalog } from '@/hooks/catalogs/use-certification-catalog';
 import FilePreviewDialog from '@/components/file-preview-dialog';
 import IconSquare from '@/components/icon-square';
 import {
@@ -68,34 +67,6 @@ import {
 } from '@/components/ui/select';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
-
-const filters: FacetedFilterConfig[] = [
-  {
-    columnId: 'userType',
-    title: 'Tipo de usuario',
-    options: Object.values(UserType).map((value) => ({ label: value, value })),
-  },
-  {
-    columnId: 'academy',
-    title: 'Academia',
-    options: CERTIFICATION_ACADEMIES.map((value) => ({ label: value, value })),
-  },
-  {
-    columnId: 'issuer',
-    title: 'Emisor',
-    options: CERTIFICATION_ISSUERS.map((value) => ({ label: value, value })),
-  },
-  {
-    columnId: 'software',
-    title: 'Software',
-    options: CERTIFICATION_SOFTWARE.map((value) => ({ label: value, value })),
-  },
-  {
-    columnId: 'level',
-    title: 'Nivel',
-    options: CERTIFICATION_LEVELS.map((value) => ({ label: value, value })),
-  },
-];
 
 function formatIssueDate(value: string) {
   return format(parseISO(value.slice(0, 10)), "d 'de' MMMM 'de' yyyy", {
@@ -154,6 +125,41 @@ export function CertificationsDashboard({ admin }: { admin: boolean }) {
     queryFn: async () =>
       (await api.get<CertificationRecord[]>('/certifications')).data,
   });
+  const academies = useCertificationCatalog('academies', open && !admin);
+  const issuers = useCertificationCatalog('issuers', open && !admin);
+  const software = useCertificationCatalog('software', open && !admin);
+  const filters = useMemo<FacetedFilterConfig[]>(() => {
+    const records = certifications.data ?? [];
+    const options = (values: string[]) =>
+      [...new Set(values)].sort().map((value) => ({ label: value, value }));
+    return [
+      {
+        columnId: 'userType',
+        title: 'Tipo de usuario',
+        options: options(Object.values(UserType)),
+      },
+      {
+        columnId: 'academy',
+        title: 'Academia',
+        options: options(records.map((record) => record.academy)),
+      },
+      {
+        columnId: 'issuer',
+        title: 'Emisor',
+        options: options(records.map((record) => record.issuer)),
+      },
+      {
+        columnId: 'software',
+        title: 'Software',
+        options: options(records.map((record) => record.software)),
+      },
+      {
+        columnId: 'level',
+        title: 'Nivel',
+        options: options([...CERTIFICATION_LEVELS]),
+      },
+    ];
+  }, [certifications.data]);
   const create = useMutation({
     mutationFn: async (form: FormData) => api.post('/certifications', form),
     onSuccess: async () => {
@@ -242,6 +248,11 @@ export function CertificationsDashboard({ admin }: { admin: boolean }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const issueDate = form.get('issueDate');
+    if (typeof issueDate !== 'string' || issueDate > certificationToday()) {
+      toast.error('La fecha de emisión no puede ser futura.');
+      return;
+    }
     const file = form.get('file');
     if (
       !(file instanceof File) ||
@@ -384,56 +395,89 @@ export function CertificationsDashboard({ admin }: { admin: boolean }) {
                 MiB).
               </DialogDescription>
             </DialogHeader>
-            <form onSubmit={submit} className="space-y-4">
-              <CatalogField
-                name="academy"
-                label="Academia"
-                options={CERTIFICATION_ACADEMIES}
-              />
-              <CatalogField
-                name="issuer"
-                label="Emisor"
-                options={CERTIFICATION_ISSUERS}
-              />
-              <CatalogField
-                name="software"
-                label="Software"
-                options={CERTIFICATION_SOFTWARE}
-              />
-              <CatalogField
-                name="level"
-                label="Nivel"
-                options={CERTIFICATION_LEVELS}
-              />
-              <div className="space-y-2">
-                <Label htmlFor="issueDate">Fecha de emisión</Label>
-                <Input id="issueDate" name="issueDate" type="date" required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="file">Certificado PDF</Label>
-                <Input
-                  id="file"
-                  name="file"
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  required
-                  onChange={(event) => {
-                    if (
-                      (event.currentTarget.files?.[0]?.size ?? 0) >
-                      MAX_FILE_SIZE
-                    ) {
-                      event.currentTarget.value = '';
-                      toast.error('Selecciona un PDF de hasta 5 MiB.');
-                    }
+            {academies.isError || issuers.isError || software.isError ? (
+              <div role="alert" className="space-y-2">
+                <p>No se pudieron cargar los catálogos de certificaciones.</p>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    if (academies.isError) academies.refetch();
+                    if (issuers.isError) issuers.refetch();
+                    if (software.isError) software.refetch();
                   }}
-                />
-              </div>
-              <DialogFooter>
-                <Button type="submit" disabled={create.isPending}>
-                  {create.isPending ? 'Guardando...' : 'Guardar certificado'}
+                >
+                  Reintentar
                 </Button>
-              </DialogFooter>
-            </form>
+              </div>
+            ) : academies.isLoading ||
+              issuers.isLoading ||
+              software.isLoading ? (
+              <p>Cargando catálogos...</p>
+            ) : !academies.data?.length ||
+              !issuers.data?.length ||
+              !software.data?.length ? (
+              <p>
+                No hay opciones disponibles en todos los catálogos. Contacta a
+                un administrador.
+              </p>
+            ) : (
+              <form onSubmit={submit} className="space-y-4">
+                <CatalogField
+                  name="academy"
+                  label="Academia"
+                  options={(academies.data ?? []).map((item) => item.name)}
+                />
+                <CatalogField
+                  name="issuer"
+                  label="Emisor"
+                  options={(issuers.data ?? []).map((item) => item.name)}
+                />
+                <CatalogField
+                  name="software"
+                  label="Software"
+                  options={(software.data ?? []).map((item) => item.name)}
+                />
+                <CatalogField
+                  name="level"
+                  label="Nivel"
+                  options={CERTIFICATION_LEVELS}
+                />
+                <div className="space-y-2">
+                  <Label htmlFor="issueDate">Fecha de emisión</Label>
+                  <Input
+                    id="issueDate"
+                    name="issueDate"
+                    type="date"
+                    max={certificationToday()}
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="file">Certificado PDF</Label>
+                  <Input
+                    id="file"
+                    name="file"
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    required
+                    onChange={(event) => {
+                      if (
+                        (event.currentTarget.files?.[0]?.size ?? 0) >
+                        MAX_FILE_SIZE
+                      ) {
+                        event.currentTarget.value = '';
+                        toast.error('Selecciona un PDF de hasta 5 MiB.');
+                      }
+                    }}
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="submit" disabled={create.isPending}>
+                    {create.isPending ? 'Guardando...' : 'Guardar certificado'}
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
           </DialogContent>
         </Dialog>
       )}

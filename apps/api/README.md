@@ -94,7 +94,12 @@ Authenticated users can register their own certification with `POST /certificati
 `YYYY-MM-DD` format, and `file`). PDFs are limited to 5 MiB. `GET /certifications`
 returns only the caller's records, or all records for administrators.
 `GET /certifications/:id/file` downloads the PDF for its owner or an administrator.
-The initial catalog values are defined in `packages/types/src/certification.type.ts`.
+The issue date cannot be later than today in the `America/Mexico_City` time zone.
+The `GET /catalogs/certification/{academies,issuers,software}` endpoints list
+available choices. Administrators can add, rename, and delete entries using
+`POST`, `PATCH`, and `DELETE` on those endpoints. Existing certifications retain
+their original names when a catalog entry is changed or deleted. Initial choices
+are seeded once and are not restored when an administrator deletes them.
 
 ### Project participants and metrics
 

@@ -10,6 +10,7 @@ import { FileValidationPipe } from '../common/pipes';
 import { Certification } from './certification.schema';
 import { CertificationsService } from './certifications.service';
 import { CreateCertificationDto } from './create-certification.dto';
+import { CertificationCatalogService } from './certification-catalog.service';
 
 describe('CertificationsService', () => {
   const query = {
@@ -22,6 +23,9 @@ describe('CertificationsService', () => {
     create: jest.fn(),
     find: jest.fn().mockReturnValue(query),
     findOne: jest.fn().mockReturnValue(query),
+  };
+  const catalogs = {
+    validateSelections: jest.fn().mockResolvedValue(undefined),
   };
   let service: CertificationsService;
   const dto: CreateCertificationDto = {
@@ -44,6 +48,7 @@ describe('CertificationsService', () => {
       providers: [
         CertificationsService,
         { provide: getModelToken(Certification.name), useValue: model },
+        { provide: CertificationCatalogService, useValue: catalogs },
       ],
     }).compile();
     service = module.get(CertificationsService);
@@ -70,6 +75,33 @@ describe('CertificationsService', () => {
         'owner-id',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+    expect(model.create).not.toHaveBeenCalled();
+  });
+
+  it('accepts today in Mexico City and rejects tomorrow, including around UTC midnight', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-08T03:00:00Z'));
+    try {
+      model.create.mockResolvedValue({ _id: 'cert-id' });
+      await expect(
+        service.create({ ...dto, issueDate: '2026-12-07' }, file, 'owner'),
+      ).resolves.toEqual({ _id: 'cert-id' });
+      model.create.mockClear();
+      await expect(
+        service.create({ ...dto, issueDate: '2026-12-08' }, file, 'owner'),
+      ).rejects.toThrow('La fecha de emisión no puede ser futura.');
+      expect(model.create).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('rejects values removed from the current catalogs', async () => {
+    catalogs.validateSelections.mockRejectedValueOnce(
+      new BadRequestException('Catálogo inválido'),
+    );
+    await expect(service.create(dto, file, 'owner')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
     expect(model.create).not.toHaveBeenCalled();
   });
 
@@ -127,7 +159,7 @@ describe('CertificationsService', () => {
       pipe.transform({ ...dto, issueDate: '2023-02-29' }, metadata),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      pipe.transform({ ...dto, academy: 'Other' }, metadata),
+      pipe.transform({ ...dto, academy: '' }, metadata),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
       pipe.transform({ ...dto, user: 'other' }, metadata),

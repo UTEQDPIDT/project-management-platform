@@ -5,15 +5,17 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { UserRole } from '@repo/types';
+import { certificationToday, UserRole } from '@repo/types';
 import { Certification } from './certification.schema';
 import { CreateCertificationDto } from './create-certification.dto';
+import { CertificationCatalogService } from './certification-catalog.service';
 
 @Injectable()
 export class CertificationsService {
   constructor(
     @InjectModel(Certification.name)
     private readonly certifications: Model<Certification>,
+    private readonly catalogs: CertificationCatalogService,
   ) {}
 
   async create(
@@ -21,6 +23,9 @@ export class CertificationsService {
     file: Express.Multer.File,
     userId: string,
   ) {
+    if (dto.issueDate > certificationToday()) {
+      throw new BadRequestException('La fecha de emisión no puede ser futura.');
+    }
     if (
       !file.buffer ||
       file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-'
@@ -28,6 +33,11 @@ export class CertificationsService {
       throw new BadRequestException('El archivo debe ser un PDF válido.');
     }
 
+    await this.catalogs.validateSelections(
+      dto.academy,
+      dto.issuer,
+      dto.software,
+    );
     const certification = await this.certifications.create({
       ...dto,
       user: userId,
