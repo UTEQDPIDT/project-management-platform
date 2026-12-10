@@ -44,6 +44,8 @@ No se incluyen credenciales reales en el repositorio. Los secretos visibles en c
 ## Certificaciones
 
 - Los estudiantes consultan certificados por correo; maestros administran sus propios registros y administradores pueden administrar todos.
+- Al registrar o editar una certificación se puede seleccionar otro usuario como asesor; los permisos de administración siguen ligados a quien creó el registro. Los lotes se agrupan por identificador y muestran a sus estudiantes al desplegarlos.
+- El tablero de archivos de administración también muestra los PDF de constancias y certificaciones completadas, mediante sus respectivos permisos y endpoints.
 - Los lotes se importan desde CSV o XLSX con las columnas `email` y `name`, hasta 1000 estudiantes y 5 MiB por archivo. El nivel se aplica a todos los registros del lote.
 - Los PDF de un lote se nombran con la matrícula (la parte anterior a `@` del correo), por ejemplo `12345.pdf`. Se aceptan hasta 50 PDF por envío, de 5 MiB cada uno y 25 MiB en total. Si algún nombre no coincide o es ambiguo, se rechaza todo el envío.
 - Los certificados anteriores al cambio conservan el campo `user`: siguen visibles para su propietario y se muestran como completados. No se asigna retroactivamente un asesor distinto ni se modifica la base de datos.

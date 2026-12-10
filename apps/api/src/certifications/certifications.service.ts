@@ -77,13 +77,30 @@ export class CertificationsService {
   private filter(user: User, userId: string, role: UserRole) {
     if (role === UserRole.ADMIN) return {};
     if (user.type === UserType.MAESTRO)
-      return { $or: [{ advisor: userId }, { user: userId }] };
+      return {
+        $or: [
+          { createdBy: userId },
+          { advisor: userId, createdBy: { $exists: false } },
+          { user: userId },
+        ],
+      };
     return {
       $or: [
         { studentEmail: user.email.trim().toLowerCase() },
         { user: userId, studentEmail: { $exists: false } },
       ],
     };
+  }
+
+  private async advisorId(id: string | undefined, defaultId: string) {
+    if (!id || id === defaultId) return defaultId;
+    if (
+      !Types.ObjectId.isValid(id) ||
+      !(await this.users.findById(id).exec())
+    ) {
+      throw new BadRequestException('Asesor no encontrado.');
+    }
+    return id;
   }
 
   async create(
@@ -96,11 +113,14 @@ export class CertificationsService {
     await this.validate(dto, file);
     if (!dto.studentName.trim() || dto.group !== undefined)
       throw new BadRequestException('Datos de estudiante inválidos.');
+    const { advisorId, ...fields } = dto;
+    const advisor = await this.advisorId(advisorId, userId);
     const certification = await this.certifications.create({
-      ...dto,
+      ...fields,
       studentEmail: dto.studentEmail.trim().toLowerCase(),
       studentName: dto.studentName.trim(),
-      advisor: userId,
+      advisor,
+      createdBy: userId,
       issueDate: new Date(`${dto.issueDate}T00:00:00.000Z`),
       status: file ? 'completed' : 'requested',
       ...(file ? { file: file.buffer } : {}),
@@ -116,6 +136,7 @@ export class CertificationsService {
   ) {
     const user = await this.actor(userId, role, true);
     await this.validate(dto);
+    const advisor = await this.advisorId(dto.advisorId, userId);
     if (!dto.group.trim())
       throw new BadRequestException('El grupo es obligatorio.');
     if (
@@ -191,7 +212,8 @@ export class CertificationsService {
       await this.certifications.insertMany(
         students.map((student) => ({
           ...student,
-          advisor: userId,
+          advisor,
+          createdBy: userId,
           batch: batch._id,
           academy: dto.academy,
           issuer: dto.issuer,
@@ -231,7 +253,7 @@ export class CertificationsService {
         (record.user
           ? `${(record.user as unknown as User).givenName} ${(record.user as unknown as User).familyName}`
           : ''),
-      status: record.user && !record.advisor ? 'completed' : record.status,
+      status: record.status ?? (record.user ? 'completed' : 'requested'),
     }));
   }
 
@@ -264,7 +286,18 @@ export class CertificationsService {
       (dto.group !== undefined && !dto.group.trim())
     )
       throw new BadRequestException('Datos de estudiante o grupo inválidos.');
-    const { group, ...fields } = dto;
+    const { group, advisorId, ...fields } = dto;
+    const advisor = advisorId
+      ? await this.advisorId(advisorId, userId)
+      : undefined;
+    let legacyCreator: Types.ObjectId | undefined;
+    if (advisor) {
+      const current = await this.certifications
+        .findOne({ _id: id, ...this.filter(user, userId, role) })
+        .exec();
+      if (!current) throw new NotFoundException('Certificación no encontrada.');
+      if (!current.createdBy) legacyCreator = current.advisor ?? current.user;
+    }
     const result = await this.certifications
       .findOneAndUpdate(
         {
@@ -276,6 +309,8 @@ export class CertificationsService {
         },
         {
           ...fields,
+          ...(advisor ? { advisor } : {}),
+          ...(legacyCreator ? { createdBy: legacyCreator } : {}),
           studentEmail: dto.studentEmail.trim().toLowerCase(),
           studentName: dto.studentName.trim(),
           issueDate: new Date(`${dto.issueDate}T00:00:00.000Z`),

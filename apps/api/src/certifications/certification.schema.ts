@@ -6,6 +6,9 @@ import { CertificationBatch } from './certification-batch.schema';
 
 @Schema({ timestamps: true })
 export class Certification {
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: User.name, index: true })
+  createdBy?: mongoose.Types.ObjectId;
+
   @Prop({
     type: mongoose.Schema.Types.ObjectId,
     ref: User.name,

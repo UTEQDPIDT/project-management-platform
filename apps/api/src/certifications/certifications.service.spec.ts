@@ -101,6 +101,103 @@ describe('CertificationsService', () => {
     );
   });
 
+  it('stores a selected advisor separately from the creator', async () => {
+    const advisorId = new Types.ObjectId().toString();
+    await service.create(
+      { ...dto, advisorId },
+      undefined,
+      'teacher',
+      UserRole.USER,
+    );
+    expect(users.findById).toHaveBeenCalledWith(advisorId);
+    expect(certifications.create).toHaveBeenCalledWith(
+      expect.objectContaining({ advisor: advisorId, createdBy: 'teacher' }),
+    );
+    expect(certifications.create.mock.calls[0][0]).not.toHaveProperty(
+      'advisorId',
+    );
+  });
+
+  it('rejects an advisor that does not exist', async () => {
+    users.findById
+      .mockReturnValueOnce({
+        exec: jest.fn().mockResolvedValue({ type: UserType.MAESTRO }),
+      })
+      .mockReturnValueOnce({ exec: jest.fn().mockResolvedValue(null) });
+    await expect(
+      service.create(
+        { ...dto, advisorId: new Types.ObjectId().toString() },
+        undefined,
+        'teacher',
+        UserRole.USER,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(certifications.create).not.toHaveBeenCalled();
+  });
+
+  it('preserves the original creator when reassigning an older certification', async () => {
+    const originalAdvisor = new Types.ObjectId();
+    const advisorId = new Types.ObjectId().toString();
+    query.exec
+      .mockResolvedValueOnce({ advisor: originalAdvisor })
+      .mockResolvedValueOnce({ _id: batchId });
+    await service.update(
+      batchId.toString(),
+      { ...dto, advisorId },
+      undefined,
+      'teacher',
+      UserRole.USER,
+    );
+    expect(certifications.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        advisor: advisorId,
+        createdBy: originalAdvisor,
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('keeps an older certificate completed after an advisor is assigned', async () => {
+    query.exec.mockResolvedValueOnce([
+      {
+        user: {
+          givenName: 'Ana',
+          familyName: 'Pérez',
+          email: 'ana@uteq.edu.mx',
+        },
+        advisor: { givenName: 'Docente', familyName: 'Nuevo' },
+      },
+    ]);
+    await expect(service.findAll('admin', UserRole.ADMIN)).resolves.toEqual([
+      expect.objectContaining({
+        status: 'completed',
+        studentEmail: 'ana@uteq.edu.mx',
+      }),
+    ]);
+  });
+
+  it('sets the chosen advisor for every batch registration while preserving the uploader', async () => {
+    const advisorId = new Types.ObjectId().toString();
+    const buffer = Buffer.from('email,name\n123@uteq.edu.mx,Ana\n');
+    await service.createBatch(
+      { ...batchDto, advisorId },
+      {
+        originalname: 'students.csv',
+        size: buffer.length,
+        buffer,
+      } as Express.Multer.File,
+      'teacher',
+      UserRole.USER,
+    );
+    expect(batches.create).toHaveBeenCalledWith(
+      expect.objectContaining({ createdBy: 'teacher' }),
+    );
+    expect(certifications.insertMany).toHaveBeenCalledWith([
+      expect.objectContaining({ advisor: advisorId, createdBy: 'teacher' }),
+    ]);
+  });
+
   it('rejects student writes and invalid PDFs', async () => {
     users.findById.mockReturnValueOnce({
       exec: jest.fn().mockResolvedValue({
@@ -168,7 +265,11 @@ describe('CertificationsService', () => {
     expect(certifications.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         _id: batchId.toString(),
-        $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+        $or: [
+          { createdBy: 'teacher' },
+          { advisor: 'teacher', createdBy: { $exists: false } },
+          { user: 'teacher' },
+        ],
       }),
       expect.anything(),
       expect.anything(),
@@ -178,7 +279,11 @@ describe('CertificationsService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(certifications.findOneAndDelete).toHaveBeenCalledWith({
       _id: batchId.toString(),
-      $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+      $or: [
+        { createdBy: 'teacher' },
+        { advisor: 'teacher', createdBy: { $exists: false } },
+        { user: 'teacher' },
+      ],
     });
   });
 
@@ -186,7 +291,11 @@ describe('CertificationsService', () => {
     query.exec.mockResolvedValue([]);
     await service.findAll('teacher', UserRole.USER);
     expect(certifications.find).toHaveBeenLastCalledWith({
-      $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+      $or: [
+        { createdBy: 'teacher' },
+        { advisor: 'teacher', createdBy: { $exists: false } },
+        { user: 'teacher' },
+      ],
     });
     users.findById.mockReturnValueOnce({
       exec: jest.fn().mockResolvedValue({
@@ -212,7 +321,11 @@ describe('CertificationsService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(certifications.findOne).toHaveBeenCalledWith({
       _id: batchId.toString(),
-      $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+      $or: [
+        { createdBy: 'teacher' },
+        { advisor: 'teacher', createdBy: { $exists: false } },
+        { user: 'teacher' },
+      ],
     });
   });
 

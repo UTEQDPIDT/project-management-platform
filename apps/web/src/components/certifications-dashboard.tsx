@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import {
   CERTIFICATION_LEVELS,
   CertificationRecord,
+  IUser,
   certificationToday,
   UserRole,
   UserType,
@@ -25,6 +26,7 @@ import {
 import { useUserProfile } from 'context/profile-provider';
 import { api } from '@/lib/axios';
 import { useCertificationCatalog } from '@/hooks/catalogs/use-certification-catalog';
+import { useGetTeamPickerUsers } from '@/hooks/user';
 import FilePreviewDialog from '@/components/file-preview-dialog';
 import {
   Header,
@@ -36,6 +38,7 @@ import {
 import { PageContent } from '@/components/page-content';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable, fuzzyFilter } from '@/components/ui/data-table';
 import {
   Dialog,
@@ -109,6 +112,8 @@ export function CertificationsDashboard() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'individual' | 'batch'>('individual');
   const [editing, setEditing] = useState<CertificationRecord | null>(null);
+  const [customAdvisor, setCustomAdvisor] = useState(false);
+  const [advisorId, setAdvisorId] = useState('');
   const [viewing, setViewing] = useState<CertificationRecord | null>(null);
   const [deleting, setDeleting] = useState<CertificationRecord | null>(null);
   const [uploadBatch, setUploadBatch] = useState<string | null>(null);
@@ -126,6 +131,7 @@ export function CertificationsDashboard() {
   const academies = useCertificationCatalog('academies', open && canWrite);
   const issuers = useCertificationCatalog('issuers', open && canWrite);
   const software = useCertificationCatalog('software', open && canWrite);
+  const advisors = useGetTeamPickerUsers(open && canWrite && customAdvisor);
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ['certifications'] });
   const save = useMutation({
@@ -226,7 +232,9 @@ export function CertificationsDashboard() {
         accessorKey: 'status',
         header: 'Estado',
         cell: ({ row }) => (
-          <Badge variant="outline">
+          <Badge
+            variant={row.original.status === 'completed' ? 'green' : 'orange'}
+          >
             {row.original.status === 'completed' ? 'Completado' : 'Solicitado'}
           </Badge>
         ),
@@ -265,6 +273,11 @@ export function CertificationsDashboard() {
                   <DropdownMenuItem
                     onSelect={() => {
                       setEditing(row.original);
+                      setCustomAdvisor(
+                        !!row.original.advisor &&
+                          row.original.advisor._id !== user._id,
+                      );
+                      setAdvisorId(row.original.advisor?._id ?? '');
                       setMode('individual');
                       setOpen(true);
                     }}
@@ -296,6 +309,13 @@ export function CertificationsDashboard() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (customAdvisor) {
+      if (!advisorId || advisorId === user._id)
+        return toast.error('Selecciona otro asesor.');
+      form.set('advisorId', advisorId);
+    } else if (editing) {
+      form.set('advisorId', user._id);
+    }
     const file = form.get('file');
     if (file instanceof File && !file.size) form.delete('file');
     if (file instanceof File && file.size > 5 * 1024 * 1024)
@@ -321,6 +341,8 @@ export function CertificationsDashboard() {
             <Button
               onClick={() => {
                 setEditing(null);
+                setCustomAdvisor(false);
+                setAdvisorId('');
                 setMode('individual');
                 setOpen(true);
               }}
@@ -330,7 +352,7 @@ export function CertificationsDashboard() {
           </HeaderAction>
         )}
       </Header>
-      <PageContent className="flex flex-col gap-8 w-full max-w-full overflow-hidden">
+      <PageContent className="flex flex-col gap-8 overflow-hidden">
         {certifications.isLoading && <p>Cargando certificaciones...</p>}
         {certifications.isError && (
           <div role="alert">
@@ -343,7 +365,7 @@ export function CertificationsDashboard() {
         {certifications.isSuccess &&
           (canWrite ? (
             <>
-              <section className="space-y-4">
+              <section className="w-full min-w-0 space-y-4">
                 <h2 className="text-lg font-semibold">
                   Certificaciones individuales
                 </h2>
@@ -353,15 +375,40 @@ export function CertificationsDashboard() {
                   searchColumnId="studentName"
                 />
               </section>
-              <section className="space-y-4">
+              <section className="w-full min-w-0 space-y-4">
                 <h2 className="text-lg font-semibold">
                   Certificaciones por lote
                 </h2>
-                <DataTable
-                  data={certifications.data.filter((record) => record.batch)}
-                  columns={columns(true)}
-                  searchColumnId="studentName"
-                />
+                {Array.from(
+                  certifications.data.reduce((batches, record) => {
+                    if (record.batch) {
+                      const records = batches.get(record.batch._id) ?? [];
+                      records.push(record);
+                      batches.set(record.batch._id, records);
+                    }
+                    return batches;
+                  }, new Map<string, CertificationRecord[]>()),
+                ).map(([id, records]) => (
+                  <details key={id} className="w-full min-w-0 border-b">
+                    <summary className="cursor-pointer py-3 font-medium">
+                      Grupo {records[0]?.batch?.group} · {records.length}{' '}
+                      {records.length === 1 ? 'estudiante' : 'estudiantes'} ·{' '}
+                      {id.slice(-6)}
+                    </summary>
+                    <div className="pb-4">
+                      <DataTable
+                        data={records}
+                        columns={columns(true)}
+                        searchColumnId="studentName"
+                      />
+                    </div>
+                  </details>
+                ))}
+                {!certifications.data.some((record) => record.batch) && (
+                  <p className="text-sm text-muted-foreground">
+                    No hay certificaciones por lote.
+                  </p>
+                )}
               </section>
             </>
           ) : (
@@ -431,6 +478,58 @@ export function CertificationsDashboard() {
               onSubmit={submit}
               className="space-y-4"
             >
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="customAdvisor"
+                    checked={customAdvisor}
+                    onCheckedChange={(checked) => {
+                      setCustomAdvisor(checked === true);
+                      if (!checked) setAdvisorId('');
+                    }}
+                  />
+                  <Label htmlFor="customAdvisor">Seleccionar otro asesor</Label>
+                </div>
+                {customAdvisor &&
+                  (advisors.isError ? (
+                    <div role="alert">
+                      <p>No se pudieron cargar los usuarios.</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => advisors.refetch()}
+                      >
+                        Reintentar
+                      </Button>
+                    </div>
+                  ) : (
+                    <Select
+                      value={advisorId}
+                      onValueChange={setAdvisorId}
+                      disabled={advisors.isLoading}
+                    >
+                      <SelectTrigger aria-label="Asesor" className="w-full">
+                        <SelectValue
+                          placeholder={
+                            advisors.isLoading
+                              ? 'Cargando usuarios...'
+                              : 'Selecciona un asesor'
+                          }
+                        />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(advisors.data ?? [])
+                          .filter((advisor: IUser) => advisor._id !== user._id)
+                          .map((advisor: IUser) => (
+                            <SelectItem key={advisor._id} value={advisor._id}>
+                              {advisor.givenName} {advisor.familyName} (
+                              {advisor.email})
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  ))}
+              </div>
               <CatalogField
                 name="academy"
                 label="Academia"
@@ -569,7 +668,11 @@ export function CertificationsDashboard() {
               </p>
               <p>
                 <strong>Estado:</strong>{' '}
-                {viewing.status === 'completed' ? 'Completado' : 'Solicitado'}
+                <Badge
+                  variant={viewing.status === 'completed' ? 'green' : 'orange'}
+                >
+                  {viewing.status === 'completed' ? 'Completado' : 'Solicitado'}
+                </Badge>
               </p>
               {viewing.batch && (
                 <p>

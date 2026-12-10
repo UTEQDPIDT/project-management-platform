@@ -5,12 +5,17 @@ import {
   IsOptional,
   IsString,
   IsEmail,
+  IsMongoId,
   Matches,
   MaxLength,
 } from 'class-validator';
 import { CERTIFICATION_LEVELS, CertificationLevel } from '@repo/types';
 
 export class CreateCertificationDto {
+  @IsOptional()
+  @IsMongoId()
+  advisorId?: string;
+
   @IsString()
   @IsNotEmpty()
   @MaxLength(200)
