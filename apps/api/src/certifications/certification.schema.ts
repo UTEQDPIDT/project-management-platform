@@ -2,16 +2,39 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose from 'mongoose';
 import { CERTIFICATION_LEVELS, CertificationLevel } from '@repo/types';
 import { User } from '../schemas/user.schema';
+import { CertificationBatch } from './certification-batch.schema';
 
 @Schema({ timestamps: true })
 export class Certification {
   @Prop({
     type: mongoose.Schema.Types.ObjectId,
     ref: User.name,
-    required: true,
     index: true,
   })
-  user: mongoose.Types.ObjectId;
+  advisor?: mongoose.Types.ObjectId;
+
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: User.name })
+  user?: mongoose.Types.ObjectId;
+
+  @Prop({
+    type: mongoose.Schema.Types.ObjectId,
+    ref: CertificationBatch.name,
+    index: true,
+  })
+  batch?: mongoose.Types.ObjectId;
+
+  @Prop({ type: String, trim: true, lowercase: true, index: true })
+  studentEmail?: string;
+
+  @Prop({ type: String, trim: true })
+  studentName?: string;
+
+  @Prop({
+    type: String,
+    enum: ['requested', 'completed'],
+    default: 'requested',
+  })
+  status: 'requested' | 'completed';
 
   @Prop({ type: String, required: true })
   academy: string;
@@ -28,8 +51,8 @@ export class Certification {
   @Prop({ type: Date, required: true })
   issueDate: Date;
 
-  @Prop({ type: Buffer, required: true, select: false })
-  file: Buffer;
+  @Prop({ type: Buffer, select: false })
+  file?: Buffer;
 }
 
 export const CertificationSchema = SchemaFactory.createForClass(Certification);

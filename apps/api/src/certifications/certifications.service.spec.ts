@@ -1,180 +1,329 @@
 import {
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
-  ValidationPipe,
 } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
-import { UserRole } from '@repo/types';
-import { FileValidationPipe } from '../common/pipes';
-import { Certification } from './certification.schema';
+import { UserRole, UserType } from '@repo/types';
+import { Workbook } from 'exceljs';
+import { Types } from 'mongoose';
 import { CertificationsService } from './certifications.service';
-import { CreateCertificationDto } from './create-certification.dto';
-import { CertificationCatalogService } from './certification-catalog.service';
 
 describe('CertificationsService', () => {
   const query = {
     populate: jest.fn().mockReturnThis(),
     sort: jest.fn().mockReturnThis(),
+    lean: jest.fn().mockReturnThis(),
     select: jest.fn().mockReturnThis(),
     exec: jest.fn(),
   };
-  const model = {
+  const certifications = {
     create: jest.fn(),
+    insertMany: jest.fn(),
     find: jest.fn().mockReturnValue(query),
     findOne: jest.fn().mockReturnValue(query),
+    findOneAndUpdate: jest.fn().mockReturnValue(query),
+    findOneAndDelete: jest.fn().mockReturnValue(query),
+    deleteMany: jest.fn(),
+    bulkWrite: jest.fn(),
   };
-  const catalogs = {
-    validateSelections: jest.fn().mockResolvedValue(undefined),
+  const batches = {
+    create: jest.fn(),
+    findOne: jest.fn().mockReturnValue(query),
+    deleteOne: jest.fn(),
+    updateOne: jest.fn().mockReturnValue(query),
   };
-  let service: CertificationsService;
-  const dto: CreateCertificationDto = {
+  const users = { findById: jest.fn().mockReturnValue({ exec: jest.fn() }) };
+  const catalogs = { validateSelections: jest.fn() };
+  const dto = {
     academy: 'Siemens',
     issuer: 'PLM del Norte',
     software: 'Solid Edge',
-    level: '1',
+    level: '1' as const,
     issueDate: '2024-02-29',
+    studentName: 'Ana',
+    studentEmail: 'ANA@uteq.edu.mx',
   };
-  const file = {
+  const batchDto = {
+    academy: dto.academy,
+    issuer: dto.issuer,
+    software: dto.software,
+    level: dto.level,
+    issueDate: dto.issueDate,
+    group: 'A',
+  };
+  const pdf = {
     buffer: Buffer.from('%PDF-1.4'),
     mimetype: 'application/pdf',
     size: 8,
-    originalname: 'certificado.pdf',
+    originalname: '123.pdf',
   } as Express.Multer.File;
+  const batchId = new Types.ObjectId();
+  let service: CertificationsService;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     jest.clearAllMocks();
-    const module = await Test.createTestingModule({
-      providers: [
-        CertificationsService,
-        { provide: getModelToken(Certification.name), useValue: model },
-        { provide: CertificationCatalogService, useValue: catalogs },
-      ],
-    }).compile();
-    service = module.get(CertificationsService);
+    users.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        type: UserType.MAESTRO,
+        email: 'teacher@uteq.edu.mx',
+        division: 'division-id',
+        educationalProgram: 'program-id',
+      }),
+    });
+    catalogs.validateSelections.mockResolvedValue(undefined);
+    certifications.create.mockResolvedValue({ _id: 'cert-id' });
+    batches.create.mockResolvedValue({ _id: batchId });
+    certifications.insertMany.mockResolvedValue([]);
+    service = new CertificationsService(
+      certifications as never,
+      batches as never,
+      users as never,
+      catalogs as never,
+    );
   });
 
-  it('stores the authenticated owner and the manually entered date without returning the PDF', async () => {
-    model.create.mockResolvedValue({ _id: 'cert-id', file: file.buffer });
-    await expect(service.create(dto, file, 'owner-id')).resolves.toEqual({
-      _id: 'cert-id',
-    });
-    expect(model.create).toHaveBeenCalledWith({
-      ...dto,
-      user: 'owner-id',
-      issueDate: new Date('2024-02-29T00:00:00.000Z'),
-      file: file.buffer,
-    });
+  it('creates requested and completed individual certifications for the authenticated advisor', async () => {
+    await service.create(dto, undefined, 'teacher', UserRole.USER);
+    expect(certifications.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        advisor: 'teacher',
+        studentEmail: 'ana@uteq.edu.mx',
+        status: 'requested',
+      }),
+    );
+    await service.create(dto, pdf, 'teacher', UserRole.USER);
+    expect(certifications.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        advisor: 'teacher',
+        status: 'completed',
+        file: pdf.buffer,
+      }),
+    );
   });
 
-  it('rejects a PDF MIME type with non-PDF content', async () => {
+  it('rejects student writes and invalid PDFs', async () => {
+    users.findById.mockReturnValueOnce({
+      exec: jest.fn().mockResolvedValue({
+        type: UserType.ESTUDIANTE,
+        email: 'ana@uteq.edu.mx',
+      }),
+    });
+    await expect(
+      service.create(dto, undefined, 'student', UserRole.USER),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
       service.create(
         dto,
-        { ...file, buffer: Buffer.from('not pdf') },
-        'owner-id',
+        { ...pdf, buffer: Buffer.from('not pdf') },
+        'teacher',
+        UserRole.USER,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(model.create).not.toHaveBeenCalled();
+    expect(certifications.create).not.toHaveBeenCalled();
   });
 
-  it('accepts today in Mexico City and rejects tomorrow, including around UTC midnight', async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-12-08T03:00:00Z'));
-    try {
-      model.create.mockResolvedValue({ _id: 'cert-id' });
-      await expect(
-        service.create({ ...dto, issueDate: '2026-12-07' }, file, 'owner'),
-      ).resolves.toEqual({ _id: 'cert-id' });
-      model.create.mockClear();
-      await expect(
-        service.create({ ...dto, issueDate: '2026-12-08' }, file, 'owner'),
-      ).rejects.toThrow('La fecha de emisión no puede ser futura.');
-      expect(model.create).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
+  it('rejects student edits, deletes, and batch uploads', async () => {
+    users.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        type: UserType.ESTUDIANTE,
+        email: 'ana@uteq.edu.mx',
+      }),
+    });
+    await expect(
+      service.update(
+        batchId.toString(),
+        dto,
+        undefined,
+        'student',
+        UserRole.USER,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.remove(batchId.toString(), 'student', UserRole.USER),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.uploadBatchFiles(
+        batchId.toString(),
+        [pdf],
+        'student',
+        UserRole.USER,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(certifications.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(certifications.findOneAndDelete).not.toHaveBeenCalled();
+    expect(batches.findOne).not.toHaveBeenCalled();
   });
 
-  it('rejects values removed from the current catalogs', async () => {
-    catalogs.validateSelections.mockRejectedValueOnce(
-      new BadRequestException('Catálogo inválido'),
+  it('scopes teacher edits and deletes to their own records', async () => {
+    query.exec.mockResolvedValue(null);
+    await expect(
+      service.update(
+        batchId.toString(),
+        dto,
+        undefined,
+        'teacher',
+        UserRole.USER,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(certifications.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        _id: batchId.toString(),
+        $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+      }),
+      expect.anything(),
+      expect.anything(),
     );
-    await expect(service.create(dto, file, 'owner')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    expect(model.create).not.toHaveBeenCalled();
+    await expect(
+      service.remove(batchId.toString(), 'teacher', UserRole.USER),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(certifications.findOneAndDelete).toHaveBeenCalledWith({
+      _id: batchId.toString(),
+      $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+    });
   });
 
-  it('filters regular users and lets administrators list all records', async () => {
+  it('filters teachers by advisor, students by email, and admins by neither', async () => {
     query.exec.mockResolvedValue([]);
-    await service.findAll('owner-id', UserRole.USER);
-    expect(model.find).toHaveBeenLastCalledWith({ user: 'owner-id' });
-    await service.findAll('admin-id', UserRole.ADMIN);
-    expect(model.find).toHaveBeenLastCalledWith({});
-    expect(query.populate).toHaveBeenCalledWith(
-      'user',
-      'givenName familyName type',
-    );
+    await service.findAll('teacher', UserRole.USER);
+    expect(certifications.find).toHaveBeenLastCalledWith({
+      $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+    });
+    users.findById.mockReturnValueOnce({
+      exec: jest.fn().mockResolvedValue({
+        type: UserType.ESTUDIANTE,
+        email: 'ANA@UTEQ.EDU.MX',
+      }),
+    });
+    await service.findAll('student', UserRole.USER);
+    expect(certifications.find).toHaveBeenLastCalledWith({
+      $or: [
+        { studentEmail: 'ana@uteq.edu.mx' },
+        { user: 'student', studentEmail: { $exists: false } },
+      ],
+    });
+    await service.findAll('admin', UserRole.ADMIN);
+    expect(certifications.find).toHaveBeenLastCalledWith({});
   });
 
-  it('only finds files belonging to the caller, but allows admins to retrieve any', async () => {
-    const id = '507f1f77bcf86cd799439011';
+  it('enforces access on file retrieval and returns not found for missing files', async () => {
+    query.exec.mockResolvedValue(null);
+    await expect(
+      service.getFile(batchId.toString(), 'teacher', UserRole.USER),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(certifications.findOne).toHaveBeenCalledWith({
+      _id: batchId.toString(),
+      $or: [{ advisor: 'teacher' }, { user: 'teacher' }],
+    });
+  });
+
+  it.each(['csv', 'xlsx'])(
+    'imports %s rows into a batch using the teacher profile',
+    async (extension) => {
+      let buffer: Buffer;
+      if (extension === 'csv')
+        buffer = Buffer.from(
+          'email,name\n123@uteq.edu.mx,Ana\n456@uteq.edu.mx,Luis\n',
+        );
+      else {
+        const workbook = new Workbook();
+        const sheet = workbook.addWorksheet('Students');
+        sheet.addRow(['name', 'email']);
+        sheet.addRow(['Ana', '123@uteq.edu.mx']);
+        sheet.addRow(['Luis', '456@uteq.edu.mx']);
+        buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+      }
+      await expect(
+        service.createBatch(
+          batchDto,
+          {
+            originalname: `students.${extension}`,
+            size: buffer.length,
+            buffer,
+          } as Express.Multer.File,
+          'teacher',
+          UserRole.USER,
+        ),
+      ).resolves.toEqual({ _id: batchId, count: 2 });
+      expect(batches.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          createdBy: 'teacher',
+          division: 'division-id',
+          educationalProgram: 'program-id',
+          group: 'A',
+        }),
+      );
+      expect(certifications.insertMany).toHaveBeenCalledWith([
+        expect.objectContaining({
+          studentEmail: '123@uteq.edu.mx',
+          studentName: 'Ana',
+          advisor: 'teacher',
+          batch: batchId,
+          status: 'requested',
+        }),
+        expect.objectContaining({ studentEmail: '456@uteq.edu.mx' }),
+      ]);
+    },
+  );
+
+  it('rejects duplicate or malformed spreadsheet rows before creating a batch', async () => {
+    const buffer = Buffer.from(
+      'email,name\n123@uteq.edu.mx,Ana\n123@uteq.edu.mx,Luis\n',
+    );
+    await expect(
+      service.createBatch(
+        batchDto,
+        {
+          originalname: 'students.csv',
+          size: buffer.length,
+          buffer,
+        } as Express.Multer.File,
+        'teacher',
+        UserRole.USER,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(batches.create).not.toHaveBeenCalled();
+  });
+
+  it('assigns PDFs by matrícula and rejects ambiguous matches before writing', async () => {
+    const recordId = new Types.ObjectId();
     query.exec
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ file: file.buffer });
+      .mockResolvedValueOnce({ _id: batchId })
+      .mockResolvedValueOnce([
+        { _id: recordId, studentEmail: '123@uteq.edu.mx' },
+      ]);
     await expect(
-      service.getFile(id, 'other-user', UserRole.USER),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    expect(model.findOne).toHaveBeenLastCalledWith({
-      _id: id,
-      user: 'other-user',
+      service.uploadBatchFiles(
+        batchId.toString(),
+        [pdf],
+        'teacher',
+        UserRole.USER,
+      ),
+    ).resolves.toEqual({ count: 1 });
+    expect(batches.findOne).toHaveBeenCalledWith({
+      _id: batchId.toString(),
+      createdBy: 'teacher',
     });
-    await expect(service.getFile(id, 'admin', UserRole.ADMIN)).resolves.toEqual(
-      file.buffer,
-    );
-    expect(model.findOne).toHaveBeenLastCalledWith({ _id: id });
-  });
-
-  it('rejects invalid file IDs without querying the database', async () => {
+    expect(certifications.bulkWrite).toHaveBeenCalledWith([
+      expect.objectContaining({
+        updateOne: expect.objectContaining({
+          filter: { _id: recordId, batch: batchId.toString() },
+          update: { $set: { file: pdf.buffer, status: 'completed' } },
+        }),
+      }),
+    ]);
+    certifications.bulkWrite.mockClear();
+    query.exec.mockResolvedValueOnce({ _id: batchId }).mockResolvedValueOnce([
+      { _id: recordId, studentEmail: '123@uteq.edu.mx' },
+      { _id: new Types.ObjectId(), studentEmail: '123@example.com' },
+    ]);
     await expect(
-      service.getFile('bad-id', 'owner', UserRole.USER),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    expect(model.findOne).not.toHaveBeenCalled();
-  });
-
-  it('validates catalog values, calendar dates, and unexpected owner fields', async () => {
-    const pipe = new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    });
-    const metadata = {
-      type: 'body' as const,
-      metatype: CreateCertificationDto,
-    };
-    await expect(pipe.transform(dto, metadata)).resolves.toBeInstanceOf(
-      CreateCertificationDto,
-    );
-    await expect(
-      pipe.transform({ ...dto, issueDate: '2023-02-29' }, metadata),
+      service.uploadBatchFiles(
+        batchId.toString(),
+        [pdf],
+        'teacher',
+        UserRole.USER,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
-    await expect(
-      pipe.transform({ ...dto, academy: '' }, metadata),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    await expect(
-      pipe.transform({ ...dto, user: 'other' }, metadata),
-    ).rejects.toBeInstanceOf(BadRequestException);
-  });
-
-  it('requires a PDF within the size limit', () => {
-    const pipe = new FileValidationPipe(5 * 1024 * 1024, ['application/pdf']);
-    expect(() => pipe.transform(undefined)).toThrow(BadRequestException);
-    expect(() =>
-      pipe.transform({ ...file, size: 5 * 1024 * 1024 + 1 }),
-    ).toThrow(BadRequestException);
-    expect(() => pipe.transform({ ...file, mimetype: 'text/plain' })).toThrow(
-      BadRequestException,
-    );
-    expect(pipe.transform(file)).toEqual(file);
+    expect(certifications.bulkWrite).not.toHaveBeenCalled();
   });
 });

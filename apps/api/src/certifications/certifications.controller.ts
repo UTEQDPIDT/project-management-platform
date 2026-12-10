@@ -1,21 +1,27 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Patch,
   Param,
   Post,
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@repo/types';
 import { Response } from 'express';
 import { FileValidationPipe } from '../common/pipes';
 import { CertificationsService } from './certifications.service';
-import { CreateCertificationDto } from './create-certification.dto';
+import {
+  BatchCertificationDto,
+  IndividualCertificationDto,
+} from './create-certification.dto';
 
 type AuthenticatedRequest = { user: { id: string; role: UserRole } };
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -32,12 +38,62 @@ export class CertificationsController {
     FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE + 1 } }),
   )
   create(
-    @Body() dto: CreateCertificationDto,
-    @UploadedFile(new FileValidationPipe(MAX_FILE_SIZE, ['application/pdf']))
-    file: Express.Multer.File,
+    @Body() dto: IndividualCertificationDto,
+    @UploadedFile(
+      new FileValidationPipe(MAX_FILE_SIZE, ['application/pdf'], false),
+    )
+    file: Express.Multer.File | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.create(dto, file, req.user.id);
+    return this.service.create(dto, file, req.user.id, req.user.role);
+  }
+
+  @Post('batches')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE + 1 } }),
+  )
+  createBatch(
+    @Body() dto: BatchCertificationDto,
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.service.createBatch(dto, file, req.user.id, req.user.role);
+  }
+
+  @Post('batches/:id/files')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FilesInterceptor('files', 50, { limits: { fileSize: MAX_FILE_SIZE + 1 } }),
+  )
+  uploadBatchFiles(
+    @Param('id') id: string,
+    @UploadedFiles() files: Express.Multer.File[],
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.service.uploadBatchFiles(id, files, req.user.id, req.user.role);
+  }
+
+  @Patch(':id')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE + 1 } }),
+  )
+  update(
+    @Param('id') id: string,
+    @Body() dto: IndividualCertificationDto,
+    @UploadedFile(
+      new FileValidationPipe(MAX_FILE_SIZE, ['application/pdf'], false),
+    )
+    file: Express.Multer.File | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.service.update(id, dto, file, req.user.id, req.user.role);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.service.remove(id, req.user.id, req.user.role);
   }
 
   @Get()

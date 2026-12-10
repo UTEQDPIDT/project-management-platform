@@ -1,23 +1,31 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import axios from 'axios';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Award, Eye, Plus } from 'lucide-react';
+import {
+  Eye,
+  FileUp,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CERTIFICATION_LEVELS,
   CertificationRecord,
   certificationToday,
+  UserRole,
   UserType,
 } from '@repo/types';
+import { useUserProfile } from 'context/profile-provider';
 import { api } from '@/lib/axios';
 import { useCertificationCatalog } from '@/hooks/catalogs/use-certification-catalog';
 import FilePreviewDialog from '@/components/file-preview-dialog';
-import IconSquare from '@/components/icon-square';
 import {
   Header,
   HeaderAction,
@@ -26,7 +34,9 @@ import {
   HeaderTitle,
 } from '@/components/header';
 import { PageContent } from '@/components/page-content';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DataTable, fuzzyFilter } from '@/components/ui/data-table';
 import {
   Dialog,
   DialogContent,
@@ -35,29 +45,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
-  DataTable,
-  facetedFilter,
-  fuzzyFilter,
-  type FacetedFilterConfig,
-} from '@/components/ui/data-table';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
 import {
   Select,
   SelectContent,
@@ -65,14 +60,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
-
-function formatIssueDate(value: string) {
-  return format(parseISO(value.slice(0, 10)), "d 'de' MMMM 'de' yyyy", {
-    locale: es,
-  });
-}
 
 function errorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
@@ -87,20 +74,24 @@ function CatalogField({
   name,
   label,
   options,
+  value,
 }: {
   name: string;
   label: string;
   options: readonly string[];
+  value?: string;
 }) {
+  const choices =
+    value && !options.includes(value) ? [value, ...options] : options;
   return (
     <div className="space-y-2">
       <Label htmlFor={name}>{label}</Label>
-      <Select name={name} required>
+      <Select name={name} defaultValue={value} required>
         <SelectTrigger id={name} className="w-full">
           <SelectValue placeholder="Selecciona una opción" />
         </SelectTrigger>
         <SelectContent>
-          {options.map((option) => (
+          {choices.map((option) => (
             <SelectItem key={option} value={option}>
               {option}
             </SelectItem>
@@ -111,61 +102,64 @@ function CatalogField({
   );
 }
 
-export function CertificationsDashboard({ admin }: { admin: boolean }) {
+export function CertificationsDashboard() {
+  const { user } = useUserProfile();
+  const admin = user.role === UserRole.ADMIN;
+  const canWrite = admin || user.type === UserType.MAESTRO;
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'individual' | 'batch'>('individual');
+  const [editing, setEditing] = useState<CertificationRecord | null>(null);
+  const [viewing, setViewing] = useState<CertificationRecord | null>(null);
+  const [deleting, setDeleting] = useState<CertificationRecord | null>(null);
+  const [uploadBatch, setUploadBatch] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const queryClient = useQueryClient();
-  const queryKey = ['certifications', admin ? 'admin' : 'user'];
   const certifications = useQuery({
-    queryKey,
+    queryKey: ['certifications', user._id],
     queryFn: async () =>
       (await api.get<CertificationRecord[]>('/certifications')).data,
   });
-  const academies = useCertificationCatalog('academies', open && !admin);
-  const issuers = useCertificationCatalog('issuers', open && !admin);
-  const software = useCertificationCatalog('software', open && !admin);
-  const filters = useMemo<FacetedFilterConfig[]>(() => {
-    const records = certifications.data ?? [];
-    const options = (values: string[]) =>
-      [...new Set(values)].sort().map((value) => ({ label: value, value }));
-    return [
-      {
-        columnId: 'userType',
-        title: 'Tipo de usuario',
-        options: options(Object.values(UserType)),
-      },
-      {
-        columnId: 'academy',
-        title: 'Academia',
-        options: options(records.map((record) => record.academy)),
-      },
-      {
-        columnId: 'issuer',
-        title: 'Emisor',
-        options: options(records.map((record) => record.issuer)),
-      },
-      {
-        columnId: 'software',
-        title: 'Software',
-        options: options(records.map((record) => record.software)),
-      },
-      {
-        columnId: 'level',
-        title: 'Nivel',
-        options: options([...CERTIFICATION_LEVELS]),
-      },
-    ];
-  }, [certifications.data]);
-  const create = useMutation({
-    mutationFn: async (form: FormData) => api.post('/certifications', form),
+  const academies = useCertificationCatalog('academies', open && canWrite);
+  const issuers = useCertificationCatalog('issuers', open && canWrite);
+  const software = useCertificationCatalog('software', open && canWrite);
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ['certifications'] });
+  const save = useMutation({
+    mutationFn: async (form: FormData) =>
+      editing
+        ? api.patch(`/certifications/${editing._id}`, form)
+        : api.post(
+            mode === 'batch' ? '/certifications/batches' : '/certifications',
+            form,
+          ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['certifications'] });
+      await refresh();
       setOpen(false);
-      toast.success('Certificación registrada.');
+      setEditing(null);
+      toast.success('Certificación guardada.');
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => api.delete(`/certifications/${id}`),
+    onSuccess: async () => {
+      await refresh();
+      setDeleting(null);
+      toast.success('Certificación eliminada.');
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  const upload = useMutation({
+    mutationFn: async ({ batch, form }: { batch: string; form: FormData }) =>
+      api.post(`/certifications/batches/${batch}/files`, form),
+    onSuccess: async ({ data }) => {
+      await refresh();
+      setUploadBatch(null);
+      toast.success(`${data.count} archivos asignados.`);
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
@@ -184,13 +178,13 @@ export function CertificationsDashboard({ admin }: { admin: boolean }) {
         signal: controller.signal,
       })
       .then(({ data }) => {
-        if (!active) return;
-        url = URL.createObjectURL(data);
-        setPreviewUrl(url);
+        if (active) {
+          url = URL.createObjectURL(data);
+          setPreviewUrl(url);
+        }
       })
       .catch(() => {
-        if (active)
-          setPreviewError('No se pudo cargar la vista previa del archivo.');
+        if (active) setPreviewError('No se pudo cargar el archivo.');
       })
       .finally(() => {
         if (active) setPreviewLoading(false);
@@ -202,67 +196,111 @@ export function CertificationsDashboard({ admin }: { admin: boolean }) {
     };
   }, [previewId, previewAttempt]);
 
-  const columns = useMemo<ColumnDef<CertificationRecord>[]>(
-    () => [
-      {
-        id: 'user',
-        accessorFn: (row) =>
-          row.user
-            ? `${row.user.givenName} ${row.user.familyName}`
-            : 'Usuario no disponible',
-        header: 'Usuario',
-        filterFn: fuzzyFilter,
-      },
-      {
-        id: 'userType',
-        accessorFn: (row) => row.user?.type ?? 'No disponible',
-        header: 'Tipo de usuario',
-        filterFn: facetedFilter,
-      },
-      { accessorKey: 'academy', header: 'Academia', filterFn: facetedFilter },
-      { accessorKey: 'issuer', header: 'Emisor', filterFn: facetedFilter },
-      { accessorKey: 'software', header: 'Software', filterFn: facetedFilter },
-      { accessorKey: 'level', header: 'Nivel', filterFn: facetedFilter },
+  function columns(batch: boolean): ColumnDef<CertificationRecord>[] {
+    return [
+      ...(admin
+        ? [
+            {
+              id: 'advisor',
+              header: 'Asesor',
+              accessorFn: (row: CertificationRecord) =>
+                row.advisor
+                  ? `${row.advisor.givenName} ${row.advisor.familyName}`
+                  : 'No disponible',
+            },
+          ]
+        : []),
+      { accessorKey: 'academy', header: 'Academia' },
+      { accessorKey: 'issuer', header: 'Emisor' },
+      { accessorKey: 'software', header: 'Software' },
+      { accessorKey: 'level', header: 'Nivel' },
       {
         accessorKey: 'issueDate',
         header: 'Fecha de emisión',
-        cell: ({ row }) => formatIssueDate(row.original.issueDate),
+        cell: ({ row }) =>
+          format(parseISO(row.original.issueDate.slice(0, 10)), 'dd/MM/yyyy', {
+            locale: es,
+          }),
       },
+      {
+        accessorKey: 'status',
+        header: 'Estado',
+        cell: ({ row }) => (
+          <Badge variant="outline">
+            {row.original.status === 'completed' ? 'Completado' : 'Solicitado'}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'studentName',
+        header: 'Estudiante',
+        filterFn: fuzzyFilter,
+      },
+      { accessorKey: 'studentEmail', header: 'Correo' },
+      ...(batch
+        ? [
+            {
+              id: 'group',
+              header: 'Grupo',
+              accessorFn: (row: CertificationRecord) => row.batch?.group ?? '',
+            },
+          ]
+        : []),
       {
         id: 'actions',
         header: 'Acciones',
         cell: ({ row }) => (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setPreviewId(row.original._id)}
-          >
-            <Eye /> Ver archivo
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Acciones">
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setViewing(row.original)}>
+                <Eye /> Ver certificación
+              </DropdownMenuItem>
+              {canWrite && (
+                <>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setEditing(row.original);
+                      setMode('individual');
+                      setOpen(true);
+                    }}
+                  >
+                    <Pencil /> Editar
+                  </DropdownMenuItem>
+                  {row.original.batch && (
+                    <DropdownMenuItem
+                      onSelect={() => setUploadBatch(row.original.batch!._id)}
+                    >
+                      <FileUp /> Subir archivos del lote
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => setDeleting(row.original)}
+                  >
+                    <Trash2 /> Eliminar
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         ),
       },
-    ],
-    [],
-  );
+    ];
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const issueDate = form.get('issueDate');
-    if (typeof issueDate !== 'string' || issueDate > certificationToday()) {
-      toast.error('La fecha de emisión no puede ser futura.');
-      return;
-    }
     const file = form.get('file');
-    if (
-      !(file instanceof File) ||
-      file.size === 0 ||
-      file.size > MAX_FILE_SIZE
-    ) {
-      toast.error('Selecciona un PDF de hasta 5 MiB.');
-      return;
-    }
-    create.mutate(form);
+    if (file instanceof File && !file.size) form.delete('file');
+    if (file instanceof File && file.size > 5 * 1024 * 1024)
+      return toast.error('El archivo excede 5 MiB.');
+    save.mutate(form);
   }
 
   return (
@@ -270,104 +308,358 @@ export function CertificationsDashboard({ admin }: { admin: boolean }) {
       <Header>
         <HeaderHeading>
           <HeaderTitle>
-            {admin ? 'Certificaciones' : 'Mis Certificaciones'}
+            {canWrite ? 'Certificaciones' : 'Mis certificaciones'}
           </HeaderTitle>
           <HeaderDescription>
-            {admin
-              ? 'Consulta las certificaciones registradas.'
-              : 'Registra y consulta tus certificaciones.'}
+            {canWrite
+              ? 'Consulta y administra las certificaciones.'
+              : 'Consulta tus certificaciones.'}
           </HeaderDescription>
         </HeaderHeading>
-        {!admin && (
-          <HeaderAction className="w-full sm:w-auto mt-4 sm:mt-0">
-            <Button className="w-full sm:w-auto" onClick={() => setOpen(true)}>
-              <Plus className="w-4 h-4" /> Añadir Certificado
+        {canWrite && (
+          <HeaderAction>
+            <Button
+              onClick={() => {
+                setEditing(null);
+                setMode('individual');
+                setOpen(true);
+              }}
+            >
+              <Plus /> Añadir certificado
             </Button>
           </HeaderAction>
         )}
       </Header>
-      <PageContent className="flex flex-col gap-6 w-full max-w-full overflow-hidden">
+      <PageContent className="flex flex-col gap-8 w-full max-w-full overflow-hidden">
         {certifications.isLoading && <p>Cargando certificaciones...</p>}
         {certifications.isError && (
-          <div role="alert" className="space-y-2">
+          <div role="alert">
             <p>No se pudieron cargar las certificaciones.</p>
             <Button variant="outline" onClick={() => certifications.refetch()}>
               Reintentar
             </Button>
           </div>
         )}
-        {certifications.isSuccess && admin && (
-          <DataTable
-            data={certifications.data}
-            columns={columns}
-            searchColumnId="user"
-            facetedFilters={filters}
-            persistStateKey="certifications-table"
-          />
-        )}
         {certifications.isSuccess &&
-          !admin &&
-          (certifications.data.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Award />
-                </EmptyMedia>
-                <EmptyTitle>No tienes certificaciones</EmptyTitle>
-                <EmptyDescription>
-                  Añade tu primera certificación para consultarla aquí.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+          (canWrite ? (
+            <>
+              <section className="space-y-4">
+                <h2 className="text-lg font-semibold">
+                  Certificaciones individuales
+                </h2>
+                <DataTable
+                  data={certifications.data.filter((record) => !record.batch)}
+                  columns={columns(false)}
+                  searchColumnId="studentName"
+                />
+              </section>
+              <section className="space-y-4">
+                <h2 className="text-lg font-semibold">
+                  Certificaciones por lote
+                </h2>
+                <DataTable
+                  data={certifications.data.filter((record) => record.batch)}
+                  columns={columns(true)}
+                  searchColumnId="studentName"
+                />
+              </section>
+            </>
           ) : (
-            <div className="grid gap-4 grid-cols-1 lg:grid-cols-3">
-              {certifications.data.map((certification) => (
-                <Card
-                  key={certification._id}
-                  className="w-full min-w-0 overflow-hidden hover:shadow-xl transition-shadow duration-200"
-                >
-                  <CardHeader>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <IconSquare color="purple">
-                        <Award />
-                      </IconSquare>
-                      <CardTitle className="min-w-0 break-words leading-5">
-                        {certification.software}
-                      </CardTitle>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-3 text-sm">
-                    <div className="flex flex-wrap gap-1">
-                      <Badge variant="outline">{certification.academy}</Badge>
-                      <Badge variant="outline">
-                        Nivel {certification.level}
-                      </Badge>
-                    </div>
-                    <p>
-                      <span className="text-muted-foreground">Emisor:</span>{' '}
-                      {certification.issuer}
-                    </p>
-                    <p>
-                      <span className="text-muted-foreground">
-                        Fecha de emisión:
-                      </span>{' '}
-                      {formatIssueDate(certification.issueDate)}
-                    </p>
-                  </CardContent>
-                  <CardFooter>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPreviewId(certification._id)}
-                    >
-                      <Eye /> Ver archivo
-                    </Button>
-                  </CardFooter>
-                </Card>
-              ))}
-            </div>
+            <DataTable
+              data={certifications.data}
+              columns={columns(false)}
+              searchColumnId="studentName"
+            />
           ))}
       </PageContent>
+      <Dialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!save.isPending) {
+            setOpen(value);
+            if (!value) setEditing(null);
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {editing ? 'Editar certificación' : 'Añadir certificación'}
+            </DialogTitle>
+            <DialogDescription>
+              Completa los datos de la certificación.
+            </DialogDescription>
+          </DialogHeader>
+          {!editing && (
+            <div className="space-y-2">
+              <Label>Tipo de registro</Label>
+              <Select
+                value={mode}
+                onValueChange={(value: 'individual' | 'batch') =>
+                  setMode(value)
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="individual">Individual</SelectItem>
+                  <SelectItem value="batch">Por lote</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {academies.isError || issuers.isError || software.isError ? (
+            <div role="alert">
+              <p>No se pudieron cargar los catálogos.</p>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  academies.refetch();
+                  issuers.refetch();
+                  software.refetch();
+                }}
+              >
+                Reintentar
+              </Button>
+            </div>
+          ) : academies.isLoading || issuers.isLoading || software.isLoading ? (
+            <p>Cargando catálogos...</p>
+          ) : (
+            <form
+              key={`${editing?._id ?? 'new'}-${mode}`}
+              onSubmit={submit}
+              className="space-y-4"
+            >
+              <CatalogField
+                name="academy"
+                label="Academia"
+                options={(academies.data ?? []).map((item) => item.name)}
+                value={editing?.academy}
+              />
+              <CatalogField
+                name="issuer"
+                label="Emisor"
+                options={(issuers.data ?? []).map((item) => item.name)}
+                value={editing?.issuer}
+              />
+              <CatalogField
+                name="software"
+                label="Software"
+                options={(software.data ?? []).map((item) => item.name)}
+                value={editing?.software}
+              />
+              <CatalogField
+                name="level"
+                label="Nivel"
+                options={CERTIFICATION_LEVELS}
+                value={editing?.level}
+              />
+              <div className="space-y-2">
+                <Label htmlFor="issueDate">Fecha de emisión</Label>
+                <Input
+                  id="issueDate"
+                  name="issueDate"
+                  type="date"
+                  max={certificationToday()}
+                  defaultValue={editing?.issueDate.slice(0, 10)}
+                  required
+                />
+              </div>
+              {editing?.batch && (
+                <div className="space-y-2">
+                  <Label htmlFor="group">Grupo del lote</Label>
+                  <Input
+                    id="group"
+                    name="group"
+                    defaultValue={editing.batch.group}
+                    maxLength={200}
+                    required
+                  />
+                </div>
+              )}
+              {mode === 'batch' && !editing ? (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="group">Grupo</Label>
+                    <Input id="group" name="group" maxLength={200} required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="file">Estudiantes (CSV o XLSX)</Label>
+                    <Input
+                      id="file"
+                      name="file"
+                      type="file"
+                      accept=".csv,.xlsx"
+                      required
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="studentName">Nombre del estudiante</Label>
+                    <Input
+                      id="studentName"
+                      name="studentName"
+                      defaultValue={editing?.studentName}
+                      maxLength={200}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="studentEmail">Correo del estudiante</Label>
+                    <Input
+                      id="studentEmail"
+                      name="studentEmail"
+                      type="email"
+                      defaultValue={editing?.studentEmail}
+                      maxLength={200}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="file">Certificado PDF (opcional)</Label>
+                    <Input
+                      id="file"
+                      name="file"
+                      type="file"
+                      accept="application/pdf,.pdf"
+                    />
+                  </div>
+                </>
+              )}
+              <DialogFooter>
+                <Button type="submit" disabled={save.isPending}>
+                  {save.isPending ? 'Guardando...' : 'Guardar'}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!viewing}
+        onOpenChange={(value) => {
+          if (!value) setViewing(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{viewing?.software}</DialogTitle>
+            <DialogDescription>Detalles de la certificación</DialogDescription>
+          </DialogHeader>
+          {viewing && (
+            <div className="space-y-2 text-sm">
+              <p>
+                <strong>Estudiante:</strong> {viewing.studentName} (
+                {viewing.studentEmail})
+              </p>
+              <p>
+                <strong>Academia:</strong> {viewing.academy}
+              </p>
+              <p>
+                <strong>Emisor:</strong> {viewing.issuer}
+              </p>
+              <p>
+                <strong>Nivel:</strong> {viewing.level}
+              </p>
+              <p>
+                <strong>Fecha:</strong> {viewing.issueDate.slice(0, 10)}
+              </p>
+              <p>
+                <strong>Estado:</strong>{' '}
+                {viewing.status === 'completed' ? 'Completado' : 'Solicitado'}
+              </p>
+              {viewing.batch && (
+                <p>
+                  <strong>Grupo:</strong> {viewing.batch.group}
+                </p>
+              )}
+              <Button
+                variant="outline"
+                disabled={viewing.status !== 'completed'}
+                onClick={() => {
+                  setPreviewId(viewing._id);
+                  setViewing(null);
+                }}
+              >
+                <Eye /> Ver archivo
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!deleting}
+        onOpenChange={(value) => {
+          if (!value && !remove.isPending) setDeleting(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Eliminar certificación</DialogTitle>
+            <DialogDescription>
+              ¿Eliminar la certificación de {deleting?.studentName}? Esta acción
+              no se puede deshacer.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={() => deleting && remove.mutate(deleting._id)}
+            >
+              Eliminar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!uploadBatch}
+        onOpenChange={(value) => {
+          if (!value && !upload.isPending) setUploadBatch(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Subir archivos del lote</DialogTitle>
+            <DialogDescription>
+              Selecciona archivos PDF nombrados con la matrícula de cada
+              estudiante.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (uploadBatch)
+                upload.mutate({
+                  batch: uploadBatch,
+                  form: new FormData(event.currentTarget),
+                });
+            }}
+            className="space-y-4"
+          >
+            <Label htmlFor="files">Certificados PDF</Label>
+            <Input
+              id="files"
+              name="files"
+              type="file"
+              accept="application/pdf,.pdf"
+              multiple
+              required
+            />
+            <DialogFooter>
+              <Button disabled={upload.isPending} type="submit">
+                {upload.isPending ? 'Subiendo...' : 'Asignar archivos'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <FilePreviewDialog
         open={previewId !== null}
         onOpenChange={(value) => {
@@ -380,107 +672,6 @@ export function CertificationsDashboard({ admin }: { admin: boolean }) {
         errorMessage={previewError}
         onRetry={() => setPreviewAttempt((attempt) => attempt + 1)}
       />
-      {!admin && (
-        <Dialog
-          open={open}
-          onOpenChange={(value) => {
-            if (!create.isPending) setOpen(value);
-          }}
-        >
-          <DialogContent className="max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Añadir Certificado</DialogTitle>
-              <DialogDescription>
-                Completa los datos y adjunta el certificado en PDF (máximo 5
-                MiB).
-              </DialogDescription>
-            </DialogHeader>
-            {academies.isError || issuers.isError || software.isError ? (
-              <div role="alert" className="space-y-2">
-                <p>No se pudieron cargar los catálogos de certificaciones.</p>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    if (academies.isError) academies.refetch();
-                    if (issuers.isError) issuers.refetch();
-                    if (software.isError) software.refetch();
-                  }}
-                >
-                  Reintentar
-                </Button>
-              </div>
-            ) : academies.isLoading ||
-              issuers.isLoading ||
-              software.isLoading ? (
-              <p>Cargando catálogos...</p>
-            ) : !academies.data?.length ||
-              !issuers.data?.length ||
-              !software.data?.length ? (
-              <p>
-                No hay opciones disponibles en todos los catálogos. Contacta a
-                un administrador.
-              </p>
-            ) : (
-              <form onSubmit={submit} className="space-y-4">
-                <CatalogField
-                  name="academy"
-                  label="Academia"
-                  options={(academies.data ?? []).map((item) => item.name)}
-                />
-                <CatalogField
-                  name="issuer"
-                  label="Emisor"
-                  options={(issuers.data ?? []).map((item) => item.name)}
-                />
-                <CatalogField
-                  name="software"
-                  label="Software"
-                  options={(software.data ?? []).map((item) => item.name)}
-                />
-                <CatalogField
-                  name="level"
-                  label="Nivel"
-                  options={CERTIFICATION_LEVELS}
-                />
-                <div className="space-y-2">
-                  <Label htmlFor="issueDate">Fecha de emisión</Label>
-                  <Input
-                    id="issueDate"
-                    name="issueDate"
-                    type="date"
-                    max={certificationToday()}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="file">Certificado PDF</Label>
-                  <Input
-                    id="file"
-                    name="file"
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    required
-                    onChange={(event) => {
-                      if (
-                        (event.currentTarget.files?.[0]?.size ?? 0) >
-                        MAX_FILE_SIZE
-                      ) {
-                        event.currentTarget.value = '';
-                        toast.error('Selecciona un PDF de hasta 5 MiB.');
-                      }
-                    }}
-                  />
-                </div>
-                <DialogFooter>
-                  <Button type="submit" disabled={create.isPending}>
-                    {create.isPending ? 'Guardando...' : 'Guardar certificado'}
-                  </Button>
-                </DialogFooter>
-              </form>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
     </div>
   );
 }

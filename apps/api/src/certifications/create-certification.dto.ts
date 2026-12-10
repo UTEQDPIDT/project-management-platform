@@ -2,7 +2,9 @@ import {
   IsDateString,
   IsIn,
   IsNotEmpty,
+  IsOptional,
   IsString,
+  IsEmail,
   Matches,
   MaxLength,
 } from 'class-validator';
@@ -30,4 +32,28 @@ export class CreateCertificationDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   @IsDateString({ strict: true })
   issueDate: string;
+}
+
+export class IndividualCertificationDto extends CreateCertificationDto {
+  @IsEmail()
+  @MaxLength(200)
+  studentEmail: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  studentName: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  group?: string;
+}
+
+export class BatchCertificationDto extends CreateCertificationDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  group: string;
 }

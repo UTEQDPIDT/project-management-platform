@@ -19,12 +19,16 @@ export function certificationToday(date = new Date()): string {
 
 export interface CertificationRecord {
   _id: string;
-  user: {
+  advisor: {
     _id: string;
     givenName: string;
     familyName: string;
     type: string;
   } | null;
+  studentEmail: string;
+  studentName: string;
+  status: 'requested' | 'completed';
+  batch?: { _id: string; group: string } | null;
   academy: string;
   issuer: string;
   software: string;

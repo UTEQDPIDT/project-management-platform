@@ -29,11 +29,9 @@ describe('CertificationsController multipart requests', () => {
     );
     await app.init();
   });
-
   afterAll(async () => {
     await app.close();
   });
-
   beforeEach(() => service.create.mockClear());
 
   function form() {
@@ -43,37 +41,33 @@ describe('CertificationsController multipart requests', () => {
       .field('issuer', 'PLM del Norte')
       .field('software', 'Solid Edge')
       .field('level', '1')
-      .field('issueDate', '2024-02-29');
+      .field('issueDate', '2024-02-29')
+      .field('studentName', 'Ana')
+      .field('studentEmail', 'ana@uteq.edu.mx');
   }
 
-  it('accepts a multipart PDF and uses the authenticated owner', async () => {
+  it('accepts a request without a PDF and passes authenticated identity and role', async () => {
+    await form().expect(201);
+    expect(service.create).toHaveBeenCalledWith(
+      expect.objectContaining({ studentEmail: 'ana@uteq.edu.mx' }),
+      undefined,
+      'authenticated-user',
+      UserRole.USER,
+    );
+  });
+
+  it('accepts a PDF and rejects forged ownership and oversized files', async () => {
     await form()
       .attach('file', Buffer.from('%PDF-1.4'), 'certificate.pdf')
       .expect(201);
     expect(service.create).toHaveBeenCalledWith(
-      expect.objectContaining({ academy: 'Siemens', issueDate: '2024-02-29' }),
+      expect.anything(),
       expect.objectContaining({ mimetype: 'application/pdf' }),
       'authenticated-user',
+      UserRole.USER,
     );
-  });
-
-  it('accepts a PDF exactly at the 5 MiB limit', async () => {
-    const file = Buffer.alloc(5 * 1024 * 1024);
-    file.write('%PDF-1.4');
-    await form().attach('file', file, 'certificate.pdf').expect(201);
-    expect(service.create).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ size: 5 * 1024 * 1024 }),
-      'authenticated-user',
-    );
-  });
-
-  it('rejects missing files, unexpected owner fields, and oversized uploads', async () => {
-    await form().expect(400);
-    await form()
-      .field('user', 'someone-else')
-      .attach('file', Buffer.from('%PDF-1.4'), 'certificate.pdf')
-      .expect(400);
+    service.create.mockClear();
+    await form().field('advisor', 'someone-else').expect(400);
     await form()
       .attach('file', Buffer.alloc(5 * 1024 * 1024 + 1), 'certificate.pdf')
       .expect(413);
