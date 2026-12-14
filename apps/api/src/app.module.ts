@@ -20,6 +20,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { StandaloneProductsModule } from './standalone-products/standalone-products.module';
 import { DocumentsModule } from './documents/documents.module';
+import { CertificationsModule } from './certifications/certifications.module';
 
 @Module({
   imports: [
@@ -97,6 +98,7 @@ import { DocumentsModule } from './documents/documents.module';
 
     StandaloneProductsModule,
     DocumentsModule,
+    CertificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

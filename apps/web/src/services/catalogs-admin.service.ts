@@ -9,7 +9,10 @@ export type CatalogEndpoint =
   | 'pnd-priorities'
   | 'development-lines'
   | 'sustainability-goals'
-  | 'project-programs';
+  | 'project-programs'
+  | 'certification/academies'
+  | 'certification/issuers'
+  | 'certification/software';
 
 export const createCatalogItem = async ({
   endpoint,
