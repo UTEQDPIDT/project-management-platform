@@ -478,7 +478,7 @@ export function CertificationsDashboard() {
                               <span>
                                 Grupo {records[0]?.batch?.group} · {records.length}{' '}
                                 {records.length === 1 ? 'estudiante' : 'estudiantes'} ·{' '}
-                                Asesor: {advisorNames.join(', ')} · Lote {id.slice(-6)}
+                                Asesor: {advisorNames.join(', ')}
                               </span>
                             </button>
                           </TableCell>

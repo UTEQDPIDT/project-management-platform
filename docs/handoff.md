@@ -50,6 +50,7 @@ No se incluyen credenciales reales en el repositorio. Los secretos visibles en c
 - Los PDF de un lote se nombran con la matrícula (la parte anterior a `@` del correo), por ejemplo `12345.pdf`. Se aceptan hasta 50 PDF por envío, de 5 MiB cada uno y 25 MiB en total. Si algún nombre no coincide o es ambiguo, se rechaza todo el envío.
 - Los certificados anteriores al cambio conservan el campo `user`: siguen visibles para su propietario y se muestran como completados. No se asigna retroactivamente un asesor distinto ni se modifica la base de datos.
 - El grupo pertenece al lote; editarlo desde uno de sus registros cambia el grupo mostrado en todos los registros de ese lote.
+- Las métricas de certificaciones filtran por fecha de emisión y cuentan registros solicitados y completados. Los asesores son usuarios distintos de tipo `Maestro`; los registros por lote se cuentan individualmente.
 
 ## Referencias
 
