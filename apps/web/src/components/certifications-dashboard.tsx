@@ -7,6 +7,7 @@ import axios from 'axios';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
+  ChevronRight,
   Eye,
   FileUp,
   MoreHorizontal,
@@ -63,6 +64,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
 function errorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
@@ -117,6 +126,10 @@ export function CertificationsDashboard() {
   const [viewing, setViewing] = useState<CertificationRecord | null>(null);
   const [deleting, setDeleting] = useState<CertificationRecord | null>(null);
   const [uploadBatch, setUploadBatch] = useState<string | null>(null);
+  const [expandedBatches, setExpandedBatches] = useState<Set<string>>(
+    new Set(),
+  );
+  const [batchSearch, setBatchSearch] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -202,7 +215,54 @@ export function CertificationsDashboard() {
     };
   }, [previewId, previewAttempt]);
 
-  function columns(batch: boolean): ColumnDef<CertificationRecord>[] {
+  function recordActions(record: CertificationRecord) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="Acciones">
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setViewing(record)}>
+            <Eye /> Ver certificación
+          </DropdownMenuItem>
+          {canWrite && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => {
+                  setEditing(record);
+                  setCustomAdvisor(
+                    !!record.advisor && record.advisor._id !== user._id,
+                  );
+                  setAdvisorId(record.advisor?._id ?? '');
+                  setMode('individual');
+                  setOpen(true);
+                }}
+              >
+                <Pencil /> Editar
+              </DropdownMenuItem>
+              {record.batch && (
+                <DropdownMenuItem
+                  onSelect={() => setUploadBatch(record.batch!._id)}
+                >
+                  <FileUp /> Subir archivos del lote
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => setDeleting(record)}
+              >
+                <Trash2 /> Eliminar
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
+  function columns(): ColumnDef<CertificationRecord>[] {
     return [
       ...(admin
         ? [
@@ -245,66 +305,49 @@ export function CertificationsDashboard() {
         filterFn: fuzzyFilter,
       },
       { accessorKey: 'studentEmail', header: 'Correo' },
-      ...(batch
-        ? [
-            {
-              id: 'group',
-              header: 'Grupo',
-              accessorFn: (row: CertificationRecord) => row.batch?.group ?? '',
-            },
-          ]
-        : []),
       {
         id: 'actions',
         header: 'Acciones',
-        cell: ({ row }) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Acciones">
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setViewing(row.original)}>
-                <Eye /> Ver certificación
-              </DropdownMenuItem>
-              {canWrite && (
-                <>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setEditing(row.original);
-                      setCustomAdvisor(
-                        !!row.original.advisor &&
-                          row.original.advisor._id !== user._id,
-                      );
-                      setAdvisorId(row.original.advisor?._id ?? '');
-                      setMode('individual');
-                      setOpen(true);
-                    }}
-                  >
-                    <Pencil /> Editar
-                  </DropdownMenuItem>
-                  {row.original.batch && (
-                    <DropdownMenuItem
-                      onSelect={() => setUploadBatch(row.original.batch!._id)}
-                    >
-                      <FileUp /> Subir archivos del lote
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => setDeleting(row.original)}
-                  >
-                    <Trash2 /> Eliminar
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ),
+        cell: ({ row }) => recordActions(row.original),
       },
     ];
   }
+
+  const batchGroups = Array.from(
+    (certifications.data ?? []).reduce((batches, record) => {
+      if (record.batch) {
+        const records = batches.get(record.batch._id) ?? [];
+        records.push(record);
+        batches.set(record.batch._id, records);
+      }
+      return batches;
+    }, new Map<string, CertificationRecord[]>()),
+  );
+  const search = batchSearch.trim().toLocaleLowerCase();
+  const visibleBatches = batchGroups.flatMap(([id, records]) => {
+    const advisorNames = [
+      ...new Set(
+        records.map((record) =>
+          record.advisor
+            ? `${record.advisor.givenName} ${record.advisor.familyName}`
+            : 'No disponible',
+        ),
+      ),
+    ];
+    const matchesGroup = `${records[0]?.batch?.group ?? ''} ${advisorNames.join(' ')}`
+      .toLocaleLowerCase()
+      .includes(search);
+    const visibleRecords = matchesGroup
+      ? records
+      : records.filter((record) =>
+          `${record.studentName} ${record.studentEmail}`
+            .toLocaleLowerCase()
+            .includes(search),
+        );
+    return visibleRecords.length
+      ? [{ id, records, visibleRecords, advisorNames }]
+      : [];
+  });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -371,7 +414,7 @@ export function CertificationsDashboard() {
                 </h2>
                 <DataTable
                   data={certifications.data.filter((record) => !record.batch)}
-                  columns={columns(false)}
+                  columns={columns()}
                   searchColumnId="studentName"
                 />
               </section>
@@ -379,42 +422,108 @@ export function CertificationsDashboard() {
                 <h2 className="text-lg font-semibold">
                   Certificaciones por lote
                 </h2>
-                {Array.from(
-                  certifications.data.reduce((batches, record) => {
-                    if (record.batch) {
-                      const records = batches.get(record.batch._id) ?? [];
-                      records.push(record);
-                      batches.set(record.batch._id, records);
+                <Input
+                  aria-label="Buscar certificaciones por lote"
+                  placeholder="Buscar por grupo, asesor o estudiante..."
+                  value={batchSearch}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setBatchSearch(value);
+                    const query = value.trim().toLocaleLowerCase();
+                    if (query) {
+                      setExpandedBatches(new Set(batchGroups
+                        .filter(([, records]) => records.some((record) =>
+                          `${record.studentName} ${record.studentEmail}`
+                            .toLocaleLowerCase().includes(query),
+                        ))
+                        .map(([id]) => id)));
                     }
-                    return batches;
-                  }, new Map<string, CertificationRecord[]>()),
-                ).map(([id, records]) => (
-                  <details key={id} className="w-full min-w-0 border-b">
-                    <summary className="cursor-pointer py-3 font-medium">
-                      Grupo {records[0]?.batch?.group} · {records.length}{' '}
-                      {records.length === 1 ? 'estudiante' : 'estudiantes'} ·{' '}
-                      {id.slice(-6)}
-                    </summary>
-                    <div className="pb-4">
-                      <DataTable
-                        data={records}
-                        columns={columns(true)}
-                        searchColumnId="studentName"
-                      />
-                    </div>
-                  </details>
-                ))}
-                {!certifications.data.some((record) => record.batch) && (
-                  <p className="text-sm text-muted-foreground">
-                    No hay certificaciones por lote.
-                  </p>
-                )}
+                  }}
+                  className="max-w-sm"
+                />
+                <div className="w-full overflow-hidden rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Estudiante</TableHead>
+                        <TableHead>Correo</TableHead>
+                        <TableHead>Academia</TableHead>
+                        <TableHead>Emisor</TableHead>
+                        <TableHead>Software</TableHead>
+                        <TableHead>Nivel</TableHead>
+                        <TableHead>Fecha de emisión</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead>Asesor</TableHead>
+                        <TableHead>Acciones</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    {visibleBatches.map(({ id, records, visibleRecords, advisorNames }) => (
+                      <TableBody key={id}>
+                        <TableRow className="bg-muted/40">
+                          <TableCell colSpan={10} className="whitespace-normal p-0">
+                            <button
+                              type="button"
+                              className="flex w-full items-center gap-2 px-3 py-3 text-left font-medium"
+                              aria-expanded={expandedBatches.has(id)}
+                              onClick={() => setExpandedBatches((current) => {
+                                const next = new Set(current);
+                                if (next.has(id)) next.delete(id);
+                                else next.add(id);
+                                return next;
+                              })}
+                            >
+                              <ChevronRight
+                                className={`size-4 shrink-0 transition-transform ${expandedBatches.has(id) ? 'rotate-90' : ''}`}
+                              />
+                              <span>
+                                Grupo {records[0]?.batch?.group} · {records.length}{' '}
+                                {records.length === 1 ? 'estudiante' : 'estudiantes'} ·{' '}
+                                Asesor: {advisorNames.join(', ')} · Lote {id.slice(-6)}
+                              </span>
+                            </button>
+                          </TableCell>
+                        </TableRow>
+                        {expandedBatches.has(id) && visibleRecords.map((record) => (
+                          <TableRow key={record._id}>
+                            <TableCell className="pl-9">{record.studentName}</TableCell>
+                            <TableCell>{record.studentEmail}</TableCell>
+                            <TableCell>{record.academy}</TableCell>
+                            <TableCell>{record.issuer}</TableCell>
+                            <TableCell>{record.software}</TableCell>
+                            <TableCell>{record.level}</TableCell>
+                            <TableCell>
+                              {format(parseISO(record.issueDate.slice(0, 10)), 'dd/MM/yyyy', { locale: es })}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={record.status === 'completed' ? 'green' : 'orange'}>
+                                {record.status === 'completed' ? 'Completado' : 'Solicitado'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              {record.advisor ? `${record.advisor.givenName} ${record.advisor.familyName}` : 'No disponible'}
+                            </TableCell>
+                            <TableCell>{recordActions(record)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    ))}
+                    {!visibleBatches.length && (
+                      <TableBody>
+                        <TableRow>
+                          <TableCell colSpan={10} className="h-24 text-center">
+                            {batchGroups.length ? 'No se encontraron datos.' : 'No hay certificaciones por lote.'}
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    )}
+                  </Table>
+                </div>
               </section>
             </>
           ) : (
             <DataTable
               data={certifications.data}
-              columns={columns(false)}
+              columns={columns()}
               searchColumnId="studentName"
             />
           ))}
@@ -490,6 +599,7 @@ export function CertificationsDashboard() {
                   />
                   <Label htmlFor="customAdvisor">Seleccionar otro asesor</Label>
                 </div>
+                <p className="text-xs text-muted-foreground">Marca esta opción si deseas seleccionar un asesor diferente al predeterminado.</p>
                 {customAdvisor &&
                   (advisors.isError ? (
                     <div role="alert">
@@ -556,6 +666,7 @@ export function CertificationsDashboard() {
               />
               <div className="space-y-2">
                 <Label htmlFor="issueDate">Fecha de emisión</Label>
+                <p className="text-xs text-muted-foreground">Selecciona la fecha en que se emitió la certificación.</p>
                 <Input
                   id="issueDate"
                   name="issueDate"
@@ -581,10 +692,12 @@ export function CertificationsDashboard() {
                 <>
                   <div className="space-y-2">
                     <Label htmlFor="group">Grupo</Label>
+                    <p className="text-xs text-muted-foreground">Ingresa el nombre del grupo.</p>
                     <Input id="group" name="group" maxLength={200} required />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="file">Estudiantes (CSV o XLSX)</Label>
+                    <Label htmlFor="file">Lista de Estudiantes (CSV o XLSX)</Label>
+                    <p className="text-xs text-muted-foreground">Sube un archivo <><strong>.csv</strong></> o <strong>.xlsx</strong> con la lista de estudiantes (el archivo deberá contener únicamente las columnas <strong>email</strong> y <strong>name</strong>).</p>
                     <Input
                       id="file"
                       name="file"
@@ -598,6 +711,7 @@ export function CertificationsDashboard() {
                 <>
                   <div className="space-y-2">
                     <Label htmlFor="studentName">Nombre del estudiante</Label>
+                    <p className="text-xs text-muted-foreground">Ingresa el nombre completo del estudiante.</p>
                     <Input
                       id="studentName"
                       name="studentName"
@@ -608,6 +722,7 @@ export function CertificationsDashboard() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="studentEmail">Correo del estudiante</Label>
+                    <p className="text-xs text-muted-foreground">Ingresa el correo institucional del estudiante.</p>
                     <Input
                       id="studentEmail"
                       name="studentEmail"
@@ -619,6 +734,7 @@ export function CertificationsDashboard() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="file">Certificado PDF (opcional)</Label>
+                    <p className="text-xs text-muted-foreground">Sube el voucher cuando esté disponible para marcar el estado como <strong>completado</strong>.</p>
                     <Input
                       id="file"
                       name="file"
