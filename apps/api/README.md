@@ -87,6 +87,22 @@ Swagger documentation is available at:
 http://localhost:3001/api/docs
 ```
 
+### Event scope migration
+
+Before deploying the event scope/type change, back up MongoDB and stop all API
+instances and other event writers. With `MONGO_HOST` and `MONGO_DB_NAME` set
+explicitly (and `NODE_ENV=production`, `MONGO_USER`, and `MONGO_PASSWORD` for
+authenticated production databases), run `pnpm --filter api migrate:event-scope`
+from the repository root in an environment that can reach MongoDB. The script
+uses the `rs0` replica set and renames the existing event `type` field to
+`eventScope`; it is safe to rerun. It stops without changes if any event has
+missing, invalid, or conflicting scope fields. Resolve those records and rerun
+before starting the updated API and web app together.
+
+Existing events remain without an `eventType` until edited. Creating an event
+requires both `eventScope` and `eventType`; the form also requires a type when
+editing an unclassified event.
+
 ### Certifications
 
 Authenticated users can register their own certification with `POST /certifications`

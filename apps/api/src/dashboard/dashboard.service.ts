@@ -6,6 +6,7 @@ import { User } from '../schemas/user.schema';
 import { DashboardPeriod, ProjectValidation, UserType } from '@repo/types';
 import { Project } from '../schemas/project.schema';
 import { Team } from '../schemas/team.schema';
+import { Certification } from '../certifications/certification.schema';
 import {
     DASHBOARD_PERIOD_RANGES,
     DASHBOARD_PERIOD_VALUES,
@@ -24,6 +25,7 @@ export class DashboardService {
         @InjectModel(User.name) private readonly userModel: Model<User>,
         @InjectModel(Team.name) private readonly teamModel: Model<Team>,
         @InjectModel(Project.name) private readonly projectModel: Model<Project>,
+        @InjectModel(Certification.name) private readonly certificationModel: Model<Certification>,
     ) {}
 
     private getPeriodRange(period: DashboardPeriod, year: number) {
@@ -31,6 +33,53 @@ export class DashboardService {
         return {
             startDate: new Date(year, periodRange.startMonth, 1, 0, 0, 0, 0),
             endDate: new Date(year, periodRange.endMonth + 1, 0, 23, 59, 59, 999),
+        };
+    }
+
+    async getCertificationsDashboard(
+        period: DashboardPeriod = DashboardPeriod.C1,
+        year: number = new Date().getFullYear(),
+    ) {
+        if (!DASHBOARD_PERIOD_VALUES.includes(period)) {
+            throw new BadRequestException('period debe ser C1, C2 o C3');
+        }
+        const range = DASHBOARD_PERIOD_RANGES[period];
+        const startDate = new Date(Date.UTC(year, range.startMonth, 1));
+        const endDate = new Date(Date.UTC(year, range.endMonth + 1, 1));
+        const [result] = await this.certificationModel.aggregate<{
+            total: { count: number }[];
+            advisors: { count: number }[];
+            academies: { _id: string; count: number }[];
+        }>([
+            { $match: { issueDate: { $gte: startDate, $lt: endDate } } },
+            { $project: { advisor: 1, user: 1, academy: 1 } },
+            { $facet: {
+                total: [{ $count: 'count' }],
+                advisors: [
+                    { $group: { _id: { $ifNull: ['$advisor', '$user'] } } },
+                    { $lookup: { from: this.userModel.collection.name, localField: '_id', foreignField: '_id', as: 'advisor' } },
+                    { $unwind: '$advisor' },
+                    { $match: { 'advisor.type': UserType.MAESTRO } },
+                    { $count: 'count' },
+                ],
+                academies: [
+                    { $group: { _id: '$academy', count: { $sum: 1 } } },
+                    { $sort: { count: -1, _id: 1 } },
+                ],
+            } },
+        ]);
+        return {
+            period,
+            year,
+            dateRange: { startDate, endDate: new Date(endDate.getTime() - 1) },
+            kpis: {
+                totalCertifications: result?.total[0]?.count ?? 0,
+                totalAdvisors: result?.advisors[0]?.count ?? 0,
+            },
+            academies: (result?.academies ?? []).map((academy) => ({
+                name: academy._id || 'Sin academia',
+                count: academy.count,
+            })),
         };
     }
 

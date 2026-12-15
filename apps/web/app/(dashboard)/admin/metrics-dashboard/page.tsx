@@ -22,6 +22,14 @@ import {
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { api } from '@/lib/axios';
 import { useEventsDashboard } from '@/hooks/dashboard/use-events-dashboard';
 import { useProjectsDashboard } from '@/hooks/dashboard/use-projects-dashboard';
 import {
@@ -30,11 +38,18 @@ import {
 } from '@/constants/dashboard-period.const';
 import { DashboardPeriod } from '@repo/types';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { getProjectsDashboard } from '@/services/projects.service';
 import React from 'react';
 
-type DashboardView = 'events' | 'projects';
+type DashboardView = 'events' | 'projects' | 'certifications';
+
+type CertificationsDashboardResponse = {
+  period: DashboardPeriod;
+  year: number;
+  kpis: { totalCertifications: number; totalAdvisors: number };
+  academies: { name: string; count: number }[];
+};
 
 const METRICS_DASHBOARD_VIEW_KEY = 'metrics-dashboard-view';
 const METRICS_DASHBOARD_PERIOD_KEY = 'metrics-dashboard-period';
@@ -51,9 +66,10 @@ const Page = () => {
   );
 
   const viewFromQuery = searchParams.get('view');
-  const view = (viewFromQuery === 'events' || viewFromQuery === 'projects')
-    ? (viewFromQuery as DashboardView)
-    : 'events';
+  const view =
+    viewFromQuery === 'events' || viewFromQuery === 'projects' || viewFromQuery === 'certifications'
+      ? viewFromQuery
+      : 'events';
 
   const periodFromQuery = searchParams.get('period');
   const period = DASHBOARD_PERIOD_OPTIONS.includes(periodFromQuery as DashboardPeriod)
@@ -89,9 +105,10 @@ const Page = () => {
     const storedPeriod = localStorage.getItem(METRICS_DASHBOARD_PERIOD_KEY);
     const storedYear = localStorage.getItem(METRICS_DASHBOARD_YEAR_KEY);
 
-    const fallbackView = (storedView === 'events' || storedView === 'projects')
-      ? storedView
-      : view;
+    const fallbackView =
+      storedView === 'events' || storedView === 'projects' || storedView === 'certifications'
+        ? storedView
+        : view;
     const fallbackPeriod = DASHBOARD_PERIOD_OPTIONS.includes(storedPeriod as DashboardPeriod)
       ? (storedPeriod as DashboardPeriod)
       : period;
@@ -123,6 +140,20 @@ const Page = () => {
     Number.isInteger(selectedYear) ? selectedYear : currentYear,
   );
 
+  const {
+    data: certificationsData,
+    isLoading: certificationsLoading,
+    isError: certificationsError,
+    refetch: refetchCertifications,
+  } = useQuery({
+    queryKey: ['dashboard-certifications', period, selectedYear],
+    queryFn: async () =>
+      (await api.get<CertificationsDashboardResponse>('/dashboard/certifications', {
+        params: { period, year: selectedYear },
+      })).data,
+    enabled: view === 'certifications',
+  });
+
   const periodQueries = useQueries({
     queries: DASHBOARD_PERIOD_OPTIONS.map((periodOption) => ({
       queryKey: ['dashboard-projects', periodOption, Number.isInteger(selectedYear) ? selectedYear : currentYear],
@@ -146,17 +177,17 @@ const Page = () => {
 
   const isChartBarLoading = periodQueries.some((query) => query.isLoading);
 
-  const isLoading = view === 'events' ? eventsLoading : projectsLoading;
-  const isError = view === 'events' ? eventsError : projectsError;
+  const isLoading = view === 'events' ? eventsLoading : view === 'projects' ? projectsLoading : certificationsLoading;
+  const isError = view === 'events' ? eventsError : view === 'projects' ? projectsError : certificationsError;
 
   return (
     <div>
       <Header>
-        <div className="flex justify-between items-start w-full">
+        <div className="flex w-full flex-col items-start justify-between gap-3 sm:flex-row">
           <HeaderHeading>
             <HeaderTitle>Métricas</HeaderTitle>
             <HeaderDescription>
-              Gestiona las métricas de eventos y proyectos.
+              Consulta las métricas de eventos, proyectos y certificaciones.
             </HeaderDescription>
           </HeaderHeading>
           <ButtonGroup className="border border-zinc-300">
@@ -177,6 +208,15 @@ const Page = () => {
               size="sm"
             >
               Proyectos
+            </Button>
+            <Button
+              variant={view === 'certifications' ? 'default' : 'outline'}
+              onClick={() =>
+                updateDashboardParams('certifications', period, year)
+              }
+              size="sm"
+            >
+              Certificaciones
             </Button>
           </ButtonGroup>
         </div>
@@ -227,7 +267,58 @@ const Page = () => {
         {isLoading ? <p>Cargando métricas...</p> : null}
 
         {isError ? (
-          <p className="text-destructive">No se pudieron cargar las métricas.</p>
+          <div role="alert" className="space-y-2">
+            <p className="text-destructive">No se pudieron cargar las métricas.</p>
+            {view === 'certifications' && (
+              <Button variant="outline" onClick={() => refetchCertifications()}>
+                Reintentar
+              </Button>
+            )}
+          </div>
+        ) : null}
+
+        {!isLoading && !isError && view === 'certifications' && certificationsData ? (
+          <div className="flex w-full flex-col gap-4 p-3 sm:p-4 lg:flex-row lg:items-stretch">
+            <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:w-2/5 lg:grid-cols-1 xl:grid-cols-2">
+              <ChartRadial
+                title="Total certificaciones"
+                description={`Cuatrimestre: ${DASHBOARD_PERIOD_MONTH_LABELS[certificationsData.period]}`}
+                value={certificationsData.kpis.totalCertifications}
+                label="Certificaciones"
+                color="#242D55"
+              />
+              <ChartRadial
+                title="Total asesores"
+                description="Maestros distintos"
+                value={certificationsData.kpis.totalAdvisors}
+                label="Asesores"
+                color="#1F6E8C"
+              />
+            </div>
+            <Card className="w-full border-black lg:w-3/5">
+              <CardHeader>
+                <CardTitle>Certificaciones por academia</CardTitle>
+                <CardDescription>{DASHBOARD_PERIOD_MONTH_LABELS[certificationsData.period]} · {certificationsData.year}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {certificationsData.academies.length ? (
+                  <ul className="space-y-4">
+                    {certificationsData.academies.map((academy) => (
+                      <li key={academy.name} className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="min-w-0 break-words">{academy.name}</span>
+                          <span className="shrink-0 font-medium tabular-nums">{academy.count.toLocaleString()}</span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-sm bg-muted" aria-hidden="true">
+                          <div className="h-full bg-[#1F6E8C]" style={{ width: `${(academy.count / certificationsData.kpis.totalCertifications) * 100}%` }} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-muted-foreground">No hay certificaciones en este periodo.</p>}
+              </CardContent>
+            </Card>
+          </div>
         ) : null}
 
         {!isLoading && !isError && view === 'events' && eventsData ? (

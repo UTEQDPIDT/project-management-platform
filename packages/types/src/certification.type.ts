@@ -5,6 +5,11 @@ export const CERTIFICATION_LEVELS = ['1', '2', '3'] as const;
 
 export type CertificationLevel = (typeof CERTIFICATION_LEVELS)[number];
 
+export enum CertificationValidation {
+  UNDER_REVIEW = 'UNDER_REVIEW',
+  VALIDATED = 'VALIDATED',
+}
+
 export function certificationToday(date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Mexico_City',
@@ -19,6 +24,8 @@ export function certificationToday(date = new Date()): string {
 
 export interface CertificationRecord {
   _id: string;
+  createdBy?: string;
+  createdAt?: string;
   advisor: {
     _id: string;
     givenName: string;
@@ -28,6 +35,7 @@ export interface CertificationRecord {
   studentEmail: string;
   studentName: string;
   status: 'requested' | 'completed';
+  validationStatus: CertificationValidation;
   batch?: { _id: string; group: string } | null;
   academy: string;
   issuer: string;

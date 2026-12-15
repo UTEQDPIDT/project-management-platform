@@ -3,7 +3,7 @@ import mongoose, { Document } from 'mongoose';
 import { User } from './user.schema';
 import { ApiProperty } from '@nestjs/swagger';
 import { Product } from './product.schema';
-import { EventType, ProjectValidation } from '@repo/types';
+import { EventScope, EventType, ProjectValidation } from '@repo/types';
 
 @Schema({ timestamps: true })
 export class Event extends Document {
@@ -39,9 +39,13 @@ export class Event extends Document {
   @Prop({ required: true })
   location: string;
 
-  @ApiProperty({ description: 'Tipo de evento', enum: EventType })
-  @Prop({ type: String, enum: Object.values(EventType), required: true })
-  type: EventType;
+  @ApiProperty({ description: 'Alcance del evento', enum: EventScope })
+  @Prop({ type: String, enum: Object.values(EventScope), required: true })
+  eventScope: EventScope;
+
+  @ApiProperty({ description: 'Tipo de evento', enum: EventType, required: false })
+  @Prop({ type: String, enum: Object.values(EventType) })
+  eventType?: EventType;
 
   @ApiProperty({ description: 'Lista de usuarios del comité organizador del evento' })
   @Prop({ type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }] })

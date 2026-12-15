@@ -46,10 +46,12 @@ No se incluyen credenciales reales en el repositorio. Los secretos visibles en c
 - Los estudiantes consultan certificados por correo; maestros administran sus propios registros y administradores pueden administrar todos.
 - Al registrar o editar una certificación se puede seleccionar otro usuario como asesor; los permisos de administración siguen ligados a quien creó el registro. Los lotes se agrupan por identificador y muestran a sus estudiantes al desplegarlos.
 - El tablero de archivos de administración también muestra los PDF de constancias y certificaciones completadas, mediante sus respectivos permisos y endpoints.
+- Las certificaciones nuevas y las anteriores sin estado de validación comienzan en revisión. Usuarios con `canValidateElements` pueden validarlas o cancelar la validación desde la cola; editar el registro o sustituir su PDF lo devuelve a revisión. Cambiar el grupo devuelve a revisión todos los registros del lote.
 - Los lotes se importan desde CSV o XLSX con las columnas `email` y `name`, hasta 1000 estudiantes y 5 MiB por archivo. El nivel se aplica a todos los registros del lote.
 - Los PDF de un lote se nombran con la matrícula (la parte anterior a `@` del correo), por ejemplo `12345.pdf`. Se aceptan hasta 50 PDF por envío, de 5 MiB cada uno y 25 MiB en total. Si algún nombre no coincide o es ambiguo, se rechaza todo el envío.
 - Los certificados anteriores al cambio conservan el campo `user`: siguen visibles para su propietario y se muestran como completados. No se asigna retroactivamente un asesor distinto ni se modifica la base de datos.
 - El grupo pertenece al lote; editarlo desde uno de sus registros cambia el grupo mostrado en todos los registros de ese lote.
+- Las métricas de certificaciones filtran por fecha de emisión y cuentan registros solicitados y completados. Los asesores son usuarios distintos de tipo `Maestro`; los registros por lote se cuentan individualmente.
 
 ## Referencias
 

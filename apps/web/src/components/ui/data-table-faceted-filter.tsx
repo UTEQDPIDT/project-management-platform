@@ -33,15 +33,26 @@ interface DataTableFacetedFilterProps<TData, TValue> {
   column?: Column<TData, TValue>;
   title?: string;
   options: FacetedFilterOption[];
+  selection?: {
+    values: string[];
+    onChange: (values: string[]) => void;
+  };
 }
 
 export function DataTableFacetedFilter<TData, TValue>({
   column,
   title,
   options,
+  selection,
 }: DataTableFacetedFilterProps<TData, TValue>) {
   const facets = column?.getFacetedUniqueValues();
-  const selectedValues = new Set(column?.getFilterValue() as string[]);
+  const selectedValues = new Set(
+    selection ? selection.values : (column?.getFilterValue() as string[]),
+  );
+  const setFilterValues = (values: string[]) => {
+    if (selection) selection.onChange(values);
+    else column?.setFilterValue(values.length ? values : undefined);
+  };
 
   return (
     <Popover>
@@ -102,9 +113,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                         selectedValues.add(option.value);
                       }
                       const filterValues = Array.from(selectedValues);
-                      column?.setFilterValue(
-                        filterValues.length ? filterValues : undefined,
-                      );
+                      setFilterValues(filterValues);
                     }}
                   >
                     <div
@@ -135,7 +144,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                 <CommandSeparator />
                 <CommandGroup>
                   <CommandItem
-                    onSelect={() => column?.setFilterValue(undefined)}
+                    onSelect={() => setFilterValues([])}
                     className="justify-center text-center"
                   >
                     Limpiar filtros

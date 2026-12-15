@@ -33,4 +33,16 @@ export class DashboardController {
 
 		return this.dashboardService.getProjectsDashboard(period, parsedYear);
 	}
+
+	@Get('certifications')
+	getCertificationsDashboard(
+		@Query('period') period?: DashboardPeriod,
+		@Query('year') year?: string,
+	) {
+		const parsedYear = year ? Number(year) : undefined;
+		if (year && (!Number.isFinite(parsedYear) || !Number.isInteger(parsedYear))) {
+			throw new BadRequestException('year debe ser un numero entero valido');
+		}
+		return this.dashboardService.getCertificationsDashboard(period, parsedYear);
+	}
 }

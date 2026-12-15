@@ -1,5 +1,5 @@
 import {
-  EventType,
+  EventScope,
   ProjectStatus,
   ProjectValidation,
   TeamsGrade,
@@ -62,8 +62,8 @@ const PROJECT_VALIDATION_BADGE_MAP: Record<ProjectValidation, BadgePresentation>
   },
 };
 
-const EVENT_TYPE_BADGE_MAP: Partial<Record<EventType, AppBadgeVariant>> = {
-  [EventType.EXTERNO]: 'blue',
+const EVENT_SCOPE_BADGE_MAP: Partial<Record<EventScope, AppBadgeVariant>> = {
+  [EventScope.EXTERNO]: 'blue',
 };
 
 export const getVisibilityBadge = (isPrivate: boolean): BadgePresentation => {
@@ -133,7 +133,7 @@ export const getProjectValidationBadge = (
   return PROJECT_VALIDATION_BADGE_MAP[normalizeProjectValidation(validationStatus)];
 };
 
-export const getEventTypeBadge = (type: EventType): BadgePresentation => ({
-  label: type,
-  variant: EVENT_TYPE_BADGE_MAP[type] ?? 'green',
+export const getEventScopeBadge = (scope: EventScope): BadgePresentation => ({
+  label: scope,
+  variant: EVENT_SCOPE_BADGE_MAP[scope] ?? 'green',
 });

@@ -31,7 +31,7 @@ import {
 import { copyValue, formatDatePeriod } from '@/lib/utils';
 import { useDeleteEvent, useFirstValidationEvent, useCancelFirstValidationEvent, useCloseEvent, useReopenEvent } from '@/hooks/events';
 import { IEvent, ProjectValidation, UserRole } from '@repo/types';
-import { getEventTypeBadge } from '@/lib/badge-mappings';
+import { getEventScopeBadge } from '@/lib/badge-mappings';
 import { useUserProfile } from 'context/profile-provider';
 
 const MAX_EVENT_NAME_LENGTH = 50;
@@ -180,7 +180,7 @@ export function DashboardEventsTableSection({
 				</TableHeader>
 				<TableBody>
 					{events.map((event) => {
-						const eventTypeBadge = getEventTypeBadge(event.type);
+						const eventScopeBadge = getEventScopeBadge(event.eventScope);
 						const organizerName = event.organization?.trim() || 'Sin organizador';
 						const creatorName = event.createdBy
 							? `${event.createdBy.givenName} ${event.createdBy.familyName}`
@@ -192,8 +192,8 @@ export function DashboardEventsTableSection({
 									{truncateText(event.name, MAX_EVENT_NAME_LENGTH)}
 								</TableCell>
 								<TableCell>
-									<Badge variant={eventTypeBadge.variant}>
-										{eventTypeBadge.label}
+									<Badge variant={eventScopeBadge.variant}>
+										{eventScopeBadge.label}
 									</Badge>
 								</TableCell>
 								<TableCell className="text-center">

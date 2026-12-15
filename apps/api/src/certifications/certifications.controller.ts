@@ -15,7 +15,7 @@ import {
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@repo/types';
-import { Response } from 'express';
+import type { Response } from 'express';
 import { FileValidationPipe } from '../common/pipes';
 import { CertificationsService } from './certifications.service';
 import {
@@ -99,6 +99,37 @@ export class CertificationsController {
   @Get()
   findAll(@Req() req: AuthenticatedRequest) {
     return this.service.findAll(req.user.id, req.user.role);
+  }
+
+  @Get('validation')
+  findAllForValidation(@Req() req: AuthenticatedRequest) {
+    return this.service.findAllForValidation(req.user.id);
+  }
+
+  @Post(':id/validate')
+  validate(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.service.setValidation(id, req.user.id, true);
+  }
+
+  @Post(':id/cancel-validation')
+  cancelValidation(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.service.setValidation(id, req.user.id, false);
+  }
+
+  @Get('validation/:id/file')
+  async validationFile(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+    @Res() res: Response,
+  ) {
+    const file = await this.service.getFileForValidation(id, req.user.id);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'attachment; filename="certificado.pdf"',
+      'Content-Length': file.length.toString(),
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.send(file);
   }
 
   @Get(':id/file')

@@ -1,6 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose from 'mongoose';
-import { CERTIFICATION_LEVELS, CertificationLevel } from '@repo/types';
+import {
+  CERTIFICATION_LEVELS,
+  CertificationLevel,
+  CertificationValidation,
+} from '@repo/types';
 import { User } from '../schemas/user.schema';
 import { CertificationBatch } from './certification-batch.schema';
 
@@ -38,6 +42,19 @@ export class Certification {
     default: 'requested',
   })
   status: 'requested' | 'completed';
+
+  @Prop({
+    type: String,
+    enum: Object.values(CertificationValidation),
+    default: CertificationValidation.UNDER_REVIEW,
+  })
+  validationStatus: CertificationValidation;
+
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: User.name, default: null })
+  validatedBy?: mongoose.Types.ObjectId | null;
+
+  @Prop({ type: Date, default: null })
+  validatedAt?: Date | null;
 
   @Prop({ type: String, required: true })
   academy: string;

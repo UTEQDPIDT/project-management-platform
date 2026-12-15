@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { certificationToday, UserRole } from '@repo/types';
+import {
+  certificationToday,
+  CertificationValidation,
+  UserRole,
+} from '@repo/types';
 import { Certification } from './certification.schema';
 import { CreateCertificationDto } from './create-certification.dto';
 import { CertificationCatalogService } from './certification-catalog.service';
@@ -45,6 +49,15 @@ export class CertificationsService {
       throw new ForbiddenException('No tienes acceso a certificaciones.');
     }
     return user;
+  }
+
+  private async requireValidator(userId: string) {
+    const user = await this.users.findById(userId).exec();
+    if (!user?.canValidateElements) {
+      throw new ForbiddenException(
+        'No tienes permiso para validar certificaciones.',
+      );
+    }
   }
 
   private async validate(
@@ -233,8 +246,17 @@ export class CertificationsService {
 
   async findAll(userId: string, role: UserRole) {
     const user = await this.actor(userId, role);
+    return this.list(this.filter(user, userId, role));
+  }
+
+  async findAllForValidation(userId: string) {
+    await this.requireValidator(userId);
+    return this.list({});
+  }
+
+  private async list(filter: Record<string, unknown>) {
     const records = await this.certifications
-      .find(this.filter(user, userId, role))
+      .find(filter)
       .populate('advisor', 'givenName familyName type')
       .populate('user', 'givenName familyName type email')
       .populate('batch', 'group')
@@ -254,6 +276,8 @@ export class CertificationsService {
           ? `${(record.user as unknown as User).givenName} ${(record.user as unknown as User).familyName}`
           : ''),
       status: record.status ?? (record.user ? 'completed' : 'requested'),
+      validationStatus:
+        record.validationStatus ?? CertificationValidation.UNDER_REVIEW,
     }));
   }
 
@@ -268,6 +292,46 @@ export class CertificationsService {
     if (!certification?.file)
       throw new NotFoundException('Archivo no encontrado.');
     return certification.file;
+  }
+
+  async getFileForValidation(id: string, userId: string) {
+    await this.requireValidator(userId);
+    if (!Types.ObjectId.isValid(id))
+      throw new NotFoundException('Certificación no encontrada.');
+    const certification = await this.certifications
+      .findOne({ _id: id })
+      .select('+file')
+      .exec();
+    if (!certification?.file)
+      throw new NotFoundException('Archivo no encontrado.');
+    return certification.file;
+  }
+
+  async setValidation(id: string, userId: string, validated: boolean) {
+    await this.requireValidator(userId);
+    if (!Types.ObjectId.isValid(id))
+      throw new NotFoundException('Certificación no encontrada.');
+    const current = validated
+      ? { $in: [CertificationValidation.UNDER_REVIEW, null] }
+      : CertificationValidation.VALIDATED;
+    const result = await this.certifications
+      .findOneAndUpdate(
+        { _id: id, validationStatus: current },
+        {
+          validationStatus: validated
+            ? CertificationValidation.VALIDATED
+            : CertificationValidation.UNDER_REVIEW,
+          validatedBy: validated ? userId : null,
+          validatedAt: validated ? new Date() : null,
+        },
+        { new: true },
+      )
+      .exec();
+    if (!result)
+      throw new NotFoundException(
+        'Certificación no encontrada o ya actualizada.',
+      );
+    return { _id: result._id, validationStatus: result.validationStatus };
   }
 
   async update(
@@ -314,16 +378,33 @@ export class CertificationsService {
           studentEmail: dto.studentEmail.trim().toLowerCase(),
           studentName: dto.studentName.trim(),
           issueDate: new Date(`${dto.issueDate}T00:00:00.000Z`),
+          validationStatus: CertificationValidation.UNDER_REVIEW,
+          validatedBy: null,
+          validatedAt: null,
           ...(file ? { file: file.buffer, status: 'completed' } : {}),
         },
         { new: true, runValidators: true },
       )
       .exec();
     if (!result) throw new NotFoundException('Certificación no encontrada.');
-    if (group !== undefined)
-      await this.batches
-        .updateOne({ _id: result.batch }, { group: group.trim() })
+    if (group !== undefined) {
+      const changed = await this.batches
+        .updateOne(
+          { _id: result.batch, group: { $ne: group.trim() } },
+          { group: group.trim() },
+        )
         .exec();
+      if (changed.modifiedCount) {
+        await this.certifications.updateMany(
+          { batch: result.batch },
+          {
+            validationStatus: CertificationValidation.UNDER_REVIEW,
+            validatedBy: null,
+            validatedAt: null,
+          },
+        );
+      }
+    }
     return { _id: result._id };
   }
 
@@ -386,7 +467,15 @@ export class CertificationsService {
       assignments.map(({ id, file }) => ({
         updateOne: {
           filter: { _id: id, batch: batchId },
-          update: { $set: { file, status: 'completed' } },
+          update: {
+            $set: {
+              file,
+              status: 'completed',
+              validationStatus: CertificationValidation.UNDER_REVIEW,
+              validatedBy: null,
+              validatedAt: null,
+            },
+          },
         },
       })),
     );
