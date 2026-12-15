@@ -8,7 +8,12 @@ import { CertificationsService } from './certifications.service';
 
 describe('CertificationsController multipart requests', () => {
   let app: INestApplication<App>;
-  const service = { create: jest.fn().mockResolvedValue({ _id: 'cert-id' }) };
+  const service = {
+    create: jest.fn().mockResolvedValue({ _id: 'cert-id' }),
+    findAllForValidation: jest.fn().mockResolvedValue([]),
+    setValidation: jest.fn().mockResolvedValue({ _id: 'cert-id' }),
+    getFileForValidation: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4')),
+  };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -68,9 +73,43 @@ describe('CertificationsController multipart requests', () => {
     );
     service.create.mockClear();
     await form().field('advisor', 'someone-else').expect(400);
+    await form().field('validationStatus', 'VALIDATED').expect(400);
     await form()
       .attach('file', Buffer.alloc(5 * 1024 * 1024 + 1), 'certificate.pdf')
       .expect(413);
     expect(service.create).not.toHaveBeenCalled();
+  });
+
+  it('passes the authenticated user to the review queue, file and validation actions', async () => {
+    await request(app.getHttpServer())
+      .get('/certifications/validation')
+      .expect(200);
+    expect(service.findAllForValidation).toHaveBeenCalledWith(
+      'authenticated-user',
+    );
+    await request(app.getHttpServer())
+      .get('/certifications/validation/cert-id/file')
+      .expect(200)
+      .expect('Content-Type', /application\/pdf/);
+    expect(service.getFileForValidation).toHaveBeenCalledWith(
+      'cert-id',
+      'authenticated-user',
+    );
+    await request(app.getHttpServer())
+      .post('/certifications/cert-id/validate')
+      .expect(201);
+    expect(service.setValidation).toHaveBeenLastCalledWith(
+      'cert-id',
+      'authenticated-user',
+      true,
+    );
+    await request(app.getHttpServer())
+      .post('/certifications/cert-id/cancel-validation')
+      .expect(201);
+    expect(service.setValidation).toHaveBeenLastCalledWith(
+      'cert-id',
+      'authenticated-user',
+      false,
+    );
   });
 });

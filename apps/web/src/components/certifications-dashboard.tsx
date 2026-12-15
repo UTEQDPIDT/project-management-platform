@@ -8,17 +8,21 @@ import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
   ChevronRight,
+  Award,
+  CheckCircle2,
   Eye,
   FileUp,
   MoreHorizontal,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CERTIFICATION_LEVELS,
   CertificationRecord,
+  CertificationValidation,
   IUser,
   certificationToday,
   UserRole,
@@ -29,6 +33,7 @@ import { api } from '@/lib/axios';
 import { useCertificationCatalog } from '@/hooks/catalogs/use-certification-catalog';
 import { useGetTeamPickerUsers } from '@/hooks/user';
 import FilePreviewDialog from '@/components/file-preview-dialog';
+import IconSquare from '@/components/icon-square';
 import {
   Header,
   HeaderAction,
@@ -114,10 +119,52 @@ function CatalogField({
   );
 }
 
+function CertificationFilter({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger aria-label={label} className="w-full sm:w-44">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">{label}</SelectItem>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+const DEFAULT_FILTERS = {
+  status: 'all',
+  validation: 'all',
+  academy: 'all',
+  issuer: 'all',
+  software: 'all',
+  level: 'all',
+  sort: 'newest',
+};
+
 export function CertificationsDashboard() {
   const { user } = useUserProfile();
   const admin = user.role === UserRole.ADMIN;
   const canWrite = admin || user.type === UserType.MAESTRO;
+  const canValidate = user.canValidateElements;
+  const [validationView, setValidationView] = useState(false);
+  const showValidation = canValidate && validationView;
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'individual' | 'batch'>('individual');
   const [editing, setEditing] = useState<CertificationRecord | null>(null);
@@ -141,12 +188,24 @@ export function CertificationsDashboard() {
     queryFn: async () =>
       (await api.get<CertificationRecord[]>('/certifications')).data,
   });
+  const validationQueue = useQuery({
+    queryKey: ['certifications-validation', user._id],
+    queryFn: async () =>
+      (await api.get<CertificationRecord[]>('/certifications/validation')).data,
+    enabled: showValidation,
+  });
+  const activeCertifications =
+    showValidation ? validationQueue : certifications;
   const academies = useCertificationCatalog('academies', open && canWrite);
   const issuers = useCertificationCatalog('issuers', open && canWrite);
   const software = useCertificationCatalog('software', open && canWrite);
   const advisors = useGetTeamPickerUsers(open && canWrite && customAdvisor);
-  const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ['certifications'] });
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['certifications'] }),
+      queryClient.invalidateQueries({ queryKey: ['certifications-validation'] }),
+    ]);
+  };
   const save = useMutation({
     mutationFn: async (form: FormData) =>
       editing
@@ -182,6 +241,19 @@ export function CertificationsDashboard() {
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
+  const validation = useMutation({
+    mutationFn: async ({ record, approve }: { record: CertificationRecord; approve: boolean }) =>
+      api.post(
+        `/certifications/${record._id}/${approve ? 'validate' : 'cancel-validation'}`,
+      ),
+    onSuccess: async (_data, variables) => {
+      await refresh();
+      toast.success(
+        variables.approve ? 'Certificación validada.' : 'Validación cancelada.',
+      );
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
 
   useEffect(() => {
     if (!previewId) return;
@@ -192,10 +264,10 @@ export function CertificationsDashboard() {
     setPreviewError(null);
     setPreviewLoading(true);
     api
-      .get<Blob>(`/certifications/${previewId}/file`, {
-        responseType: 'blob',
-        signal: controller.signal,
-      })
+      .get<Blob>(
+        showValidation ? `/certifications/validation/${previewId}/file` : `/certifications/${previewId}/file`,
+        { responseType: 'blob', signal: controller.signal },
+      )
       .then(({ data }) => {
         if (active) {
           url = URL.createObjectURL(data);
@@ -213,7 +285,7 @@ export function CertificationsDashboard() {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [previewId, previewAttempt]);
+  }, [previewId, previewAttempt, showValidation]);
 
   function recordActions(record: CertificationRecord) {
     return (
@@ -227,7 +299,22 @@ export function CertificationsDashboard() {
           <DropdownMenuItem onSelect={() => setViewing(record)}>
             <Eye /> Ver certificación
           </DropdownMenuItem>
-          {canWrite && (
+          {canValidate && (
+            <DropdownMenuItem
+              disabled={validation.isPending}
+              onSelect={() => validation.mutate({
+                record,
+                approve: record.validationStatus !== CertificationValidation.VALIDATED,
+              })}
+            >
+              {record.validationStatus === CertificationValidation.VALIDATED ? (
+                <><RotateCcw /> Cancelar validación</>
+              ) : (
+                <><CheckCircle2 /> Validar</>
+              )}
+            </DropdownMenuItem>
+          )}
+          {canWrite && !showValidation && (
             <>
               <DropdownMenuItem
                 onSelect={() => {
@@ -264,7 +351,7 @@ export function CertificationsDashboard() {
 
   function columns(): ColumnDef<CertificationRecord>[] {
     return [
-      ...(admin
+      ...(admin || showValidation
         ? [
             {
               id: 'advisor',
@@ -300,6 +387,15 @@ export function CertificationsDashboard() {
         ),
       },
       {
+        accessorKey: 'validationStatus',
+        header: 'Validación',
+        cell: ({ row }) => (
+          <Badge variant={row.original.validationStatus === CertificationValidation.VALIDATED ? 'green' : 'gray'}>
+            {row.original.validationStatus === CertificationValidation.VALIDATED ? 'Validada' : 'En revisión'}
+          </Badge>
+        ),
+      },
+      {
         accessorKey: 'studentName',
         header: 'Estudiante',
         filterFn: fuzzyFilter,
@@ -313,8 +409,26 @@ export function CertificationsDashboard() {
     ];
   }
 
+  const allRecords = activeCertifications.data ?? [];
+  const options = (values: string[]) =>
+    [...new Set(values.filter(Boolean))]
+      .sort((first, second) => first.localeCompare(second))
+      .map((value) => ({ value, label: value }));
+  const filteredRecords = allRecords
+    .filter((record) =>
+      (filters.status === 'all' || record.status === filters.status) &&
+      (filters.validation === 'all' || record.validationStatus === filters.validation) &&
+      (filters.academy === 'all' || record.academy === filters.academy) &&
+      (filters.issuer === 'all' || record.issuer === filters.issuer) &&
+      (filters.software === 'all' || record.software === filters.software) &&
+      (filters.level === 'all' || record.level === filters.level),
+    )
+    .sort((first, second) => (filters.sort === 'oldest' ? 1 : -1) * (
+      (first.createdAt ? new Date(first.createdAt).getTime() : 0) -
+      (second.createdAt ? new Date(second.createdAt).getTime() : 0)
+    ));
   const batchGroups = Array.from(
-    (certifications.data ?? []).reduce((batches, record) => {
+    filteredRecords.reduce((batches, record) => {
       if (record.batch) {
         const records = batches.get(record.batch._id) ?? [];
         records.push(record);
@@ -371,7 +485,7 @@ export function CertificationsDashboard() {
       <Header>
         <HeaderHeading>
           <HeaderTitle>
-            {canWrite ? 'Certificaciones' : 'Mis certificaciones'}
+            {canWrite || showValidation ? 'Certificaciones' : 'Mis certificaciones'}
           </HeaderTitle>
           <HeaderDescription>
             {canWrite
@@ -379,7 +493,7 @@ export function CertificationsDashboard() {
               : 'Consulta tus certificaciones.'}
           </HeaderDescription>
         </HeaderHeading>
-        {canWrite && (
+        {canWrite && !showValidation && (
           <HeaderAction>
             <Button
               onClick={() => {
@@ -396,24 +510,41 @@ export function CertificationsDashboard() {
         )}
       </Header>
       <PageContent className="flex flex-col gap-8 overflow-hidden">
-        {certifications.isLoading && <p>Cargando certificaciones...</p>}
-        {certifications.isError && (
+        {canValidate && <div className="flex w-full flex-wrap gap-2">
+          <Button size="sm" variant={!validationView ? 'default' : 'outline'} onClick={() => { setValidationView(false); setFilters(DEFAULT_FILTERS); setBatchSearch(''); }}>{admin ? 'Todas las certificaciones' : 'Mis certificaciones'}</Button>
+          <Button size="sm" variant={validationView ? 'default' : 'outline'} onClick={() => { setValidationView(true); setFilters(DEFAULT_FILTERS); setBatchSearch(''); }}>Validaciones</Button>
+        </div>}
+        {activeCertifications.isLoading && <p>Cargando certificaciones...</p>}
+        {activeCertifications.isError && (
           <div role="alert">
             <p>No se pudieron cargar las certificaciones.</p>
-            <Button variant="outline" onClick={() => certifications.refetch()}>
+            <Button variant="outline" onClick={() => activeCertifications.refetch()}>
               Reintentar
             </Button>
           </div>
         )}
-        {certifications.isSuccess &&
-          (canWrite ? (
+        {activeCertifications.isSuccess && <div className="flex w-full flex-wrap gap-2">
+          <CertificationFilter label="Estado" value={filters.status} onChange={(value) => setFilters({ ...filters, status: value })} options={[{ value: 'requested', label: 'Solicitado' }, { value: 'completed', label: 'Completado' }]} />
+          <CertificationFilter label="Validación" value={filters.validation} onChange={(value) => setFilters({ ...filters, validation: value })} options={[{ value: CertificationValidation.UNDER_REVIEW, label: 'En revisión' }, { value: CertificationValidation.VALIDATED, label: 'Validada' }]} />
+          <CertificationFilter label="Academia" value={filters.academy} onChange={(value) => setFilters({ ...filters, academy: value })} options={options(allRecords.map((record) => record.academy))} />
+          <CertificationFilter label="Emisor" value={filters.issuer} onChange={(value) => setFilters({ ...filters, issuer: value })} options={options(allRecords.map((record) => record.issuer))} />
+          <CertificationFilter label="Software" value={filters.software} onChange={(value) => setFilters({ ...filters, software: value })} options={options(allRecords.map((record) => record.software))} />
+          <CertificationFilter label="Nivel" value={filters.level} onChange={(value) => setFilters({ ...filters, level: value })} options={options([...CERTIFICATION_LEVELS])} />
+          <Select value={filters.sort} onValueChange={(value) => setFilters({ ...filters, sort: value })}>
+            <SelectTrigger aria-label="Fecha de creación" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="newest">Más recientes primero</SelectItem><SelectItem value="oldest">Más antiguos primero</SelectItem></SelectContent>
+          </Select>
+          <Button variant="ghost" size="sm" onClick={() => { setFilters(DEFAULT_FILTERS); setBatchSearch(''); }}>Limpiar filtros</Button>
+        </div>}
+        {activeCertifications.isSuccess &&
+          (canWrite || showValidation ? (
             <>
               <section className="w-full min-w-0 space-y-4">
                 <h2 className="text-lg font-semibold">
                   Certificaciones individuales
                 </h2>
                 <DataTable
-                  data={certifications.data.filter((record) => !record.batch)}
+                  data={filteredRecords.filter((record) => !record.batch)}
                   columns={columns()}
                   searchColumnId="studentName"
                 />
@@ -453,6 +584,7 @@ export function CertificationsDashboard() {
                         <TableHead>Nivel</TableHead>
                         <TableHead>Fecha de emisión</TableHead>
                         <TableHead>Estado</TableHead>
+                        <TableHead>Validación</TableHead>
                         <TableHead>Asesor</TableHead>
                         <TableHead>Acciones</TableHead>
                       </TableRow>
@@ -460,7 +592,7 @@ export function CertificationsDashboard() {
                     {visibleBatches.map(({ id, records, visibleRecords, advisorNames }) => (
                       <TableBody key={id}>
                         <TableRow className="bg-muted/40">
-                          <TableCell colSpan={10} className="whitespace-normal p-0">
+                          <TableCell colSpan={11} className="whitespace-normal p-0">
                             <button
                               type="button"
                               className="flex w-full items-center gap-2 px-3 py-3 text-left font-medium"
@@ -499,6 +631,7 @@ export function CertificationsDashboard() {
                                 {record.status === 'completed' ? 'Completado' : 'Solicitado'}
                               </Badge>
                             </TableCell>
+                            <TableCell><Badge variant={record.validationStatus === CertificationValidation.VALIDATED ? 'green' : 'gray'}>{record.validationStatus === CertificationValidation.VALIDATED ? 'Validada' : 'En revisión'}</Badge></TableCell>
                             <TableCell>
                               {record.advisor ? `${record.advisor.givenName} ${record.advisor.familyName}` : 'No disponible'}
                             </TableCell>
@@ -510,7 +643,7 @@ export function CertificationsDashboard() {
                     {!visibleBatches.length && (
                       <TableBody>
                         <TableRow>
-                          <TableCell colSpan={10} className="h-24 text-center">
+                          <TableCell colSpan={11} className="h-24 text-center">
                             {batchGroups.length ? 'No se encontraron datos.' : 'No hay certificaciones por lote.'}
                           </TableCell>
                         </TableRow>
@@ -522,7 +655,7 @@ export function CertificationsDashboard() {
             </>
           ) : (
             <DataTable
-              data={certifications.data}
+              data={filteredRecords}
               columns={columns()}
               searchColumnId="studentName"
             />
@@ -629,7 +762,7 @@ export function CertificationsDashboard() {
                       </SelectTrigger>
                       <SelectContent>
                         {(advisors.data ?? [])
-                          .filter((advisor: IUser) => advisor._id !== user._id)
+                          .filter((advisor: IUser) => advisor._id !== user._id && advisor.type === UserType.MAESTRO)
                           .map((advisor: IUser) => (
                             <SelectItem key={advisor._id} value={advisor._id}>
                               {advisor.givenName} {advisor.familyName} (
@@ -761,6 +894,7 @@ export function CertificationsDashboard() {
       >
         <DialogContent>
           <DialogHeader>
+            <IconSquare color="purple"><Award /></IconSquare>
             <DialogTitle>{viewing?.software}</DialogTitle>
             <DialogDescription>Detalles de la certificación</DialogDescription>
           </DialogHeader>
@@ -788,6 +922,12 @@ export function CertificationsDashboard() {
                   variant={viewing.status === 'completed' ? 'green' : 'orange'}
                 >
                   {viewing.status === 'completed' ? 'Completado' : 'Solicitado'}
+                </Badge>
+              </p>
+              <p>
+                <strong>Validación:</strong>{' '}
+                <Badge variant={viewing.validationStatus === CertificationValidation.VALIDATED ? 'green' : 'gray'}>
+                  {viewing.validationStatus === CertificationValidation.VALIDATED ? 'Validada' : 'En revisión'}
                 </Badge>
               </p>
               {viewing.batch && (

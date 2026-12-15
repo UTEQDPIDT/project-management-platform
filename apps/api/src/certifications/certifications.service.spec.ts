@@ -3,7 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { UserRole, UserType } from '@repo/types';
+import { CertificationValidation, UserRole, UserType } from '@repo/types';
 import { Workbook } from 'exceljs';
 import { Types } from 'mongoose';
 import { CertificationsService } from './certifications.service';
@@ -24,6 +24,7 @@ describe('CertificationsService', () => {
     findOneAndUpdate: jest.fn().mockReturnValue(query),
     findOneAndDelete: jest.fn().mockReturnValue(query),
     deleteMany: jest.fn(),
+    updateMany: jest.fn(),
     bulkWrite: jest.fn(),
   };
   const batches = {
@@ -420,7 +421,15 @@ describe('CertificationsService', () => {
       expect.objectContaining({
         updateOne: expect.objectContaining({
           filter: { _id: recordId, batch: batchId.toString() },
-          update: { $set: { file: pdf.buffer, status: 'completed' } },
+          update: {
+            $set: {
+              file: pdf.buffer,
+              status: 'completed',
+              validationStatus: CertificationValidation.UNDER_REVIEW,
+              validatedBy: null,
+              validatedAt: null,
+            },
+          },
         }),
       }),
     ]);
@@ -438,5 +447,136 @@ describe('CertificationsService', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(certifications.bulkWrite).not.toHaveBeenCalled();
+  });
+
+  it('only allows users with validation permission to access the validation queue and files', async () => {
+    await expect(
+      service.findAllForValidation('teacher'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.getFileForValidation(batchId.toString(), 'teacher'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.setValidation(batchId.toString(), 'teacher', true),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(certifications.find).not.toHaveBeenCalled();
+    expect(certifications.findOne).not.toHaveBeenCalled();
+    expect(certifications.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('allows a permitted validator to approve and cancel approval atomically', async () => {
+    users.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ canValidateElements: true }),
+    });
+    query.exec
+      .mockResolvedValueOnce({
+        _id: batchId,
+        validationStatus: CertificationValidation.VALIDATED,
+      })
+      .mockResolvedValueOnce({
+        _id: batchId,
+        validationStatus: CertificationValidation.UNDER_REVIEW,
+      });
+    await expect(
+      service.setValidation(batchId.toString(), 'validator', true),
+    ).resolves.toEqual({
+      _id: batchId,
+      validationStatus: CertificationValidation.VALIDATED,
+    });
+    expect(certifications.findOneAndUpdate).toHaveBeenLastCalledWith(
+      {
+        _id: batchId.toString(),
+        validationStatus: { $in: [CertificationValidation.UNDER_REVIEW, null] },
+      },
+      expect.objectContaining({
+        validationStatus: CertificationValidation.VALIDATED,
+        validatedBy: 'validator',
+        validatedAt: expect.any(Date),
+      }),
+      { new: true },
+    );
+    await service.setValidation(batchId.toString(), 'validator', false);
+    expect(certifications.findOneAndUpdate).toHaveBeenLastCalledWith(
+      {
+        _id: batchId.toString(),
+        validationStatus: CertificationValidation.VALIDATED,
+      },
+      {
+        validationStatus: CertificationValidation.UNDER_REVIEW,
+        validatedBy: null,
+        validatedAt: null,
+      },
+      { new: true },
+    );
+  });
+
+  it('exposes all records to permitted validators and defaults legacy validation state', async () => {
+    users.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ canValidateElements: true }),
+    });
+    query.exec.mockResolvedValueOnce([{ status: 'requested' }]);
+    await expect(service.findAllForValidation('validator')).resolves.toEqual([
+      expect.objectContaining({
+        validationStatus: CertificationValidation.UNDER_REVIEW,
+      }),
+    ]);
+    expect(certifications.find).toHaveBeenCalledWith({});
+  });
+
+  it('allows permitted validators to preview the file and rejects missing certificates', async () => {
+    users.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ canValidateElements: true }),
+    });
+    query.exec
+      .mockResolvedValueOnce({ file: pdf.buffer })
+      .mockResolvedValueOnce(null);
+    await expect(
+      service.getFileForValidation(batchId.toString(), 'validator'),
+    ).resolves.toEqual(pdf.buffer);
+    await expect(
+      service.getFileForValidation(batchId.toString(), 'validator'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('clears validation when a certification is edited and when its shared batch group changes', async () => {
+    query.exec
+      .mockResolvedValueOnce({ _id: new Types.ObjectId(), batch: batchId })
+      .mockResolvedValueOnce({ modifiedCount: 1 });
+    certifications.updateMany.mockResolvedValue({ modifiedCount: 2 });
+    await service.update(
+      batchId.toString(),
+      { ...dto, group: 'Nuevo' },
+      undefined,
+      'teacher',
+      UserRole.USER,
+    );
+    const reset = {
+      validationStatus: CertificationValidation.UNDER_REVIEW,
+      validatedBy: null,
+      validatedAt: null,
+    };
+    expect(certifications.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining(reset),
+      expect.anything(),
+    );
+    expect(certifications.updateMany).toHaveBeenCalledWith(
+      { batch: batchId },
+      reset,
+    );
+  });
+
+  it('does not clear other certifications when the shared batch group is unchanged', async () => {
+    query.exec
+      .mockResolvedValueOnce({ _id: new Types.ObjectId(), batch: batchId })
+      .mockResolvedValueOnce({ modifiedCount: 0 });
+    await service.update(
+      batchId.toString(),
+      { ...dto, group: 'Mismo' },
+      undefined,
+      'teacher',
+      UserRole.USER,
+    );
+    expect(certifications.updateMany).not.toHaveBeenCalled();
   });
 });
