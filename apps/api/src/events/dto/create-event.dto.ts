@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { EventType } from '@repo/types';
+import { EventScope, EventType } from '@repo/types';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -112,12 +112,20 @@ export class CreateEventDto {
   location: string;
 
   @ApiProperty({
+    description: 'Alcance del evento',
+    enum: EventScope,
+    example: EventScope.EXTERNO,
+  })
+  @IsEnum(EventScope)
+  eventScope: EventScope;
+
+  @ApiProperty({
     description: 'Tipo de evento',
     enum: EventType,
-    example: EventType.EXTERNO,
+    example: EventType.CONGRESO,
   })
   @IsEnum(EventType)
-  type: EventType;
+  eventType: EventType;
 
   @ApiProperty({
     description: 'Indica si el evento es privado',

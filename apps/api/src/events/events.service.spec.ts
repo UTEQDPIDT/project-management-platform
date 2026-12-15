@@ -3,7 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { UserRole } from '@repo/types';
+import { EventScope, EventType, UserRole } from '@repo/types';
 import { EventsService } from './events.service';
 
 describe('EventsService', () => {
@@ -70,6 +70,7 @@ describe('EventsService', () => {
     eventModelMock.findById.mockResolvedValue({
       createdBy: { toString: () => 'owner-1' },
     });
+
     eventModelMock.findByIdAndDelete.mockResolvedValue({ _id: 'event-1' });
     filesServiceMock.findFilesForEntity.mockResolvedValue([]);
 
@@ -82,6 +83,35 @@ describe('EventsService', () => {
     );
     expect(filesServiceMock.deleteFilesForResource).toHaveBeenCalledWith([]);
     expect(sessionMock.commitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates event scope and category independently', async () => {
+    eventModelMock.findById.mockReturnValue({
+      select: jest.fn().mockResolvedValue({
+        createdBy: 'owner-1',
+        get: jest.fn(),
+      }),
+    });
+    eventModelMock.findByIdAndUpdate.mockResolvedValue({ _id: 'event-1' });
+
+    await service.update(
+      'event-1',
+      { eventScope: EventScope.EXTERNO, eventType: EventType.CONGRESO },
+      'owner-1',
+      UserRole.USER,
+    );
+
+    expect(eventModelMock.findByIdAndUpdate).toHaveBeenCalledWith(
+      'event-1',
+      {
+        $set: {
+          eventScope: EventScope.EXTERNO,
+          eventType: EventType.CONGRESO,
+          updatedBy: 'owner-1',
+        },
+      },
+      { new: true, runValidators: true },
+    );
   });
 
   it('should throw when event does not exist', async () => {

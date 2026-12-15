@@ -1,4 +1,5 @@
 import { EventType } from './enums/event-type.enum';
+import { EventScope } from './enums/event-scope.enum';
 import { IProduct } from './product.type';
 import { IUser } from './user.type';
 import { ProjectValidation } from './enums/project-validation.enum';
@@ -17,7 +18,8 @@ export interface IEvent {
   location: string;
   startDate: Date;
   endDate?: Date;
-  type: EventType;
+  eventScope: EventScope;
+  eventType?: EventType;
   participants: IUser[];
   products?: IProduct[];
   isPrivate: boolean;

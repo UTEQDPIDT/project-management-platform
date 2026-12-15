@@ -11,7 +11,7 @@ import { useCreateEvent } from '@/hooks/events';
 import { useUpdateEvent } from '@/hooks/events/use-update-event';
 import { useGetAllUsers } from '@/hooks/user';
 import { eventSchema } from '@/schemas/event.schema';
-import { EventType, IEvent, IUser } from '@repo/types';
+import { EventScope, EventType, IEvent, IUser } from '@repo/types';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import Link from 'next/link';
 import LoadingMessage from '../loading-message';
@@ -95,12 +95,11 @@ export default function EventForm({ event }: EventFormProps) {
     defaultValues: {
       name: event?.name || '',
       summary: event?.summary || '',
-      type: event?.type || EventType.INTERNO,
+      eventScope: event?.eventScope || EventScope.INTERNO,
+      eventType: event?.eventType,
       location:
-        event?.location || EventType.INTERNO
-          ? 'Av. Pie de la Cuesta 2501, Nacional, 76148 Santiago de Querétaro, Qro.'
-          : '',
-      organization: event?.organization || EventType.INTERNO ? 'UTEQ' : '',
+        event?.location ?? 'Av. Pie de la Cuesta 2501, Nacional, 76148 Santiago de Querétaro, Qro.',
+      organization: event?.organization ?? (event ? '' : 'UTEQ'),
       startDate: event?.startDate ? new Date(event.startDate) : undefined,
       endDate: event?.endDate ? new Date(event.endDate) : undefined,
       isPrivate: event?.isPrivate || false,
@@ -189,7 +188,7 @@ export default function EventForm({ event }: EventFormProps) {
               name="name"
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>Nombre *</FieldLabel>
+                  <FieldLabel htmlFor={field.name}>Nombre*</FieldLabel>
                   <InputGroup>
                     <InputGroupInput
                       {...field}
@@ -210,7 +209,7 @@ export default function EventForm({ event }: EventFormProps) {
               name="summary"
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>Descripción *</FieldLabel>
+                  <FieldLabel htmlFor={field.name}>Descripción*</FieldLabel>
                   <InputGroup>
                     <InputGroupTextarea
                       {...field}
@@ -231,22 +230,23 @@ export default function EventForm({ event }: EventFormProps) {
 
             <Controller
               control={form.control}
-              name="type"
+              name="eventScope"
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>Tipo de evento</FieldLabel>
+                  <FieldLabel htmlFor={field.name}>Alcance del evento*</FieldLabel>
+                  <FieldDescription>Selecciona si el alcance del evento es interno o externo a la universidad</FieldDescription>
                   <Select {...field} onValueChange={field.onChange}>
                     <SelectTrigger
                       id={field.name}
                       onBlur={field.onBlur}
                       aria-invalid={fieldState.invalid}
                     >
-                      <SelectValue placeholder="Estado" />
+                      <SelectValue placeholder="Selecciona el alcance" />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.values(EventType).map((type) => (
-                        <SelectItem key={type} value={type}>
-                          {type}
+                      {Object.values(EventScope).map((scope) => (
+                        <SelectItem key={scope} value={scope}>
+                          {scope}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -260,10 +260,38 @@ export default function EventForm({ event }: EventFormProps) {
 
             <Controller
               control={form.control}
+              name="eventType"
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>Tipo de evento*</FieldLabel>
+                  <Select value={field.value ?? ''} onValueChange={field.onChange}>
+                    <SelectTrigger
+                      id={field.name}
+                      onBlur={field.onBlur}
+                      aria-invalid={fieldState.invalid}
+                    >
+                      <SelectValue placeholder="Selecciona el tipo de evento" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.values(EventType).map((type) => (
+                        <SelectItem key={type} value={type}>
+                          {type}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                </Field>
+              )}
+            />
+
+            <Controller
+              control={form.control}
               name="location"
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>Ubicación *</FieldLabel>
+                  <FieldLabel htmlFor={field.name}>Ubicación*</FieldLabel>
+                  <FieldDescription>Indica la ubicación donde se llevó a cabo el evento.</FieldDescription>
                   <InputGroup>
                     <InputGroupInput
                       {...field}
@@ -284,9 +312,8 @@ export default function EventForm({ event }: EventFormProps) {
               name="organization"
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>
-                    Organización encargada del evento
-                  </FieldLabel>
+                  <FieldLabel htmlFor={field.name}>Organización*</FieldLabel>
+                  <FieldDescription>Indica la organización que se encargó del evento.</FieldDescription>
                   <InputGroup>
                     <InputGroupInput
                       {...field}
@@ -323,7 +350,7 @@ export default function EventForm({ event }: EventFormProps) {
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
                     <FieldLabel htmlFor={field.name}>
-                      Fecha de inicio *
+                      Fecha de inicio*
                     </FieldLabel>
                     <DatePicker
                       date={field.value}
@@ -362,7 +389,7 @@ export default function EventForm({ event }: EventFormProps) {
       <Card>
         <CardHeader>
           <CardTitle>Comité organizador</CardTitle>
-          <CardDescription>Selecciona a los organizadores del evento.</CardDescription>
+          <CardDescription>Selecciona a los miembros organizadores del evento.</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -537,8 +564,7 @@ export default function EventForm({ event }: EventFormProps) {
                   <FieldContent>
                     <FieldLabel htmlFor={field.name}>Evento Privado</FieldLabel>
                     <FieldDescription>
-                      Al hacer el evento privado, los asistentes solo podrán
-                      participar siendo invitados.
+                      Al marcar esta opción, el evento no será visible a otros usuarios.
                     </FieldDescription>
                     {fieldState.invalid && (
                       <FieldError errors={[fieldState.error]} />
@@ -568,8 +594,8 @@ export default function EventForm({ event }: EventFormProps) {
                       Acepta Productos
                     </FieldLabel>
                     <FieldDescription>
-                      Al activar esta opción, los asistentes podrán seleccionar
-                      productos para presentar en el evento.
+                      Al activar esta opción, los organizadores podrán seleccionar
+                      productos de algún proyecto que hayan sido presentados en el evento.
                     </FieldDescription>
                     {fieldState.invalid && (
                       <FieldError errors={[fieldState.error]} />

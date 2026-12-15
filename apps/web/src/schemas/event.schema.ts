@@ -1,5 +1,5 @@
 import { mongoId } from '@/lib/utils';
-import { EventType } from '@repo/types';
+import { EventScope, EventType } from '@repo/types';
 import { z } from 'zod';
 
 const attendanceSchema = z
@@ -20,7 +20,8 @@ export const eventSchema = z.object({
   endDate: z.date().optional(),
   organization: z.string().optional(),
   location: z.string().min(1, 'El evento debe tener una ubicación.'),
-  type: z.enum(EventType),
+  eventScope: z.enum(EventScope),
+  eventType: z.enum(EventType, 'Selecciona el tipo de evento.'),
   isPrivate: z.boolean(),
   acceptsProducts: z.boolean(),
   participants: z.array(mongoId),

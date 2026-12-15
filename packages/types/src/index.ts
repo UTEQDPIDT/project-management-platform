@@ -10,6 +10,7 @@ export * from './enums/researcher-type.enum';
 export * from './enums/education-level.enum';
 export * from './enums/snii-level.enum';
 export * from './enums/event-type.enum';
+export * from './enums/event-scope.enum';
 export * from './enums/bagde-variants.enum';
 export * from './enums/entity-type.enum';
 export * from './enums/file-purpose.enum';

@@ -1,7 +1,7 @@
 'use client';
 
 import { useDeleteEvent, useGetAllEvents, useFirstValidationEvent, useCancelFirstValidationEvent, useCloseEvent, useReopenEvent } from '@/hooks/events';
-import { FilePurpose, IEvent, IFile, ProjectValidation } from '@repo/types';
+import { EventScope, EventType, FilePurpose, IEvent, IFile, ProjectValidation } from '@repo/types';
 import { ColumnDef } from '@tanstack/react-table';
 import {
   DataTable,
@@ -238,8 +238,16 @@ const columns: ColumnDef<IEvent>[] = [
     },
   },
   {
-    accessorKey: 'type',
+    accessorKey: 'eventScope',
+    header: 'Alcance',
+    filterFn: facetedFilter,
+    meta: { className: 'hidden md:table-cell' },
+  },
+  {
+    accessorKey: 'eventType',
     header: 'Tipo',
+    cell: ({ row }) => row.original.eventType ?? 'Sin clasificar',
+    filterFn: facetedFilter,
     meta: { className: 'hidden md:table-cell' }, // Visible desde tablets pequeñas (md)
   },
   {
@@ -436,12 +444,14 @@ const columns: ColumnDef<IEvent>[] = [
 
 const facetedFiltersConfig: FacetedFilterConfig[] = [
   {
-    columnId: 'type',
+    columnId: 'eventScope',
+    title: 'Alcance',
+    options: Object.values(EventScope).map((value) => ({ value, label: value })),
+  },
+  {
+    columnId: 'eventType',
     title: 'Tipo',
-    options: [
-      { value: 'interno', label: 'Interno' },
-      { value: 'externo', label: 'Externo' },
-    ],
+    options: Object.values(EventType).map((value) => ({ value, label: value })),
   },
   {
     columnId: 'period',
