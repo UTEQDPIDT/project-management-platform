@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -46,6 +47,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable, fuzzyFilter } from '@/components/ui/data-table';
+import { DataTableFacetedFilter } from '@/components/ui/data-table-faceted-filter';
 import {
   Dialog,
   DialogContent,
@@ -126,35 +128,27 @@ function CertificationFilter({
   onChange,
 }: {
   label: string;
-  value: string;
+  value: string[];
   options: { value: string; label: string }[];
-  onChange: (value: string) => void;
+  onChange: (value: string[]) => void;
 }) {
   return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="w-full sm:w-44">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">{label}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <DataTableFacetedFilter
+      title={label}
+      options={options}
+      selection={{ values: value, onChange }}
+    />
   );
 }
 
 const DEFAULT_FILTERS = {
-  status: 'all',
-  validation: 'all',
-  academy: 'all',
-  issuer: 'all',
-  software: 'all',
-  level: 'all',
-  sort: 'newest',
+  status: [] as string[],
+  validation: [] as string[],
+  academy: [] as string[],
+  issuer: [] as string[],
+  software: [] as string[],
+  level: [] as string[],
+  sort: 'default',
 };
 
 export function CertificationsDashboard() {
@@ -163,7 +157,7 @@ export function CertificationsDashboard() {
   const canWrite = admin || user.type === UserType.MAESTRO;
   const canValidate = user.canValidateElements;
   const [validationView, setValidationView] = useState(false);
-  const showValidation = canValidate && validationView;
+  const showValidation = !admin && canValidate && validationView;
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'individual' | 'batch'>('individual');
@@ -416,14 +410,14 @@ export function CertificationsDashboard() {
       .map((value) => ({ value, label: value }));
   const filteredRecords = allRecords
     .filter((record) =>
-      (filters.status === 'all' || record.status === filters.status) &&
-      (filters.validation === 'all' || record.validationStatus === filters.validation) &&
-      (filters.academy === 'all' || record.academy === filters.academy) &&
-      (filters.issuer === 'all' || record.issuer === filters.issuer) &&
-      (filters.software === 'all' || record.software === filters.software) &&
-      (filters.level === 'all' || record.level === filters.level),
+      (!filters.status.length || filters.status.includes(record.status)) &&
+      (!filters.validation.length || filters.validation.includes(record.validationStatus)) &&
+      (!filters.academy.length || filters.academy.includes(record.academy)) &&
+      (!filters.issuer.length || filters.issuer.includes(record.issuer)) &&
+      (!filters.software.length || filters.software.includes(record.software)) &&
+      (!filters.level.length || filters.level.includes(record.level)),
     )
-    .sort((first, second) => (filters.sort === 'oldest' ? 1 : -1) * (
+    .sort((first, second) => filters.sort === 'default' ? 0 : (filters.sort === 'oldest' ? 1 : -1) * (
       (first.createdAt ? new Date(first.createdAt).getTime() : 0) -
       (second.createdAt ? new Date(second.createdAt).getTime() : 0)
     ));
@@ -510,7 +504,7 @@ export function CertificationsDashboard() {
         )}
       </Header>
       <PageContent className="flex flex-col gap-8 overflow-hidden">
-        {canValidate && <div className="flex w-full flex-wrap gap-2">
+        {canValidate && !admin && <div className="flex w-full flex-wrap gap-2">
           <Button size="sm" variant={!validationView ? 'default' : 'outline'} onClick={() => { setValidationView(false); setFilters(DEFAULT_FILTERS); setBatchSearch(''); }}>{admin ? 'Todas las certificaciones' : 'Mis certificaciones'}</Button>
           <Button size="sm" variant={validationView ? 'default' : 'outline'} onClick={() => { setValidationView(true); setFilters(DEFAULT_FILTERS); setBatchSearch(''); }}>Validaciones</Button>
         </div>}
@@ -531,10 +525,12 @@ export function CertificationsDashboard() {
           <CertificationFilter label="Software" value={filters.software} onChange={(value) => setFilters({ ...filters, software: value })} options={options(allRecords.map((record) => record.software))} />
           <CertificationFilter label="Nivel" value={filters.level} onChange={(value) => setFilters({ ...filters, level: value })} options={options([...CERTIFICATION_LEVELS])} />
           <Select value={filters.sort} onValueChange={(value) => setFilters({ ...filters, sort: value })}>
-            <SelectTrigger aria-label="Fecha de creación" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="newest">Más recientes primero</SelectItem><SelectItem value="oldest">Más antiguos primero</SelectItem></SelectContent>
+            <SelectTrigger aria-label="Fecha de creación" className="w-full sm:w-52"><SelectValue placeholder="Fecha de creación" /></SelectTrigger>
+            <SelectContent><SelectItem value="default">Fecha de creación</SelectItem><SelectItem value="newest">Más recientes primero</SelectItem><SelectItem value="oldest">Más antiguos primero</SelectItem></SelectContent>
           </Select>
-          <Button variant="ghost" size="sm" onClick={() => { setFilters(DEFAULT_FILTERS); setBatchSearch(''); }}>Limpiar filtros</Button>
+          {(filters.status.length > 0 || filters.validation.length > 0 || filters.academy.length > 0 || filters.issuer.length > 0 || filters.software.length > 0 || filters.level.length > 0 || filters.sort !== 'default' || batchSearch) && (
+            <Button variant="ghost" size="sm" onClick={() => { setFilters(DEFAULT_FILTERS); setBatchSearch(''); }}>Limpiar <X /></Button>
+          )}
         </div>}
         {activeCertifications.isSuccess &&
           (canWrite || showValidation ? (
