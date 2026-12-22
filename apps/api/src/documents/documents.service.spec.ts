@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import { ProjectStatus, ProjectValidation, Status, TeamsGrade, UserType } from '@repo/types';
+import { DashboardPeriod, ProjectStatus, ProjectValidation, RecognitionType, Status, TeamsGrade, UserType } from '@repo/types';
 import { Types } from 'mongoose';
 import { Writable } from 'node:stream';
 import { Activity } from '../schemas/activities.schema';
@@ -9,10 +9,11 @@ import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
 import { Recognition } from './document.schema';
 import { DocumentsService } from './documents.service';
-import { renderRecognition } from './recognition-pdf';
+import { renderRecognition, renderCertificationRecognition } from './recognition-pdf';
 import { renderRecognitionDocx } from './recognition-docx';
+import { Certification } from '../certifications/certification.schema';
 
-jest.mock('./recognition-pdf', () => ({ renderRecognition: jest.fn() }));
+jest.mock('./recognition-pdf', () => ({ renderRecognition: jest.fn(), renderCertificationRecognition: jest.fn() }));
 jest.mock('./recognition-docx', () => ({ renderRecognitionDocx: jest.fn() }));
 
 describe('DocumentsService eligibility', () => {
@@ -23,6 +24,7 @@ describe('DocumentsService eligibility', () => {
   const projects = { find: jest.fn(), findById: jest.fn() };
   const activities = { find: jest.fn() };
   const recognitions = { find: jest.fn(), findById: jest.fn(), findOneAndUpdate: jest.fn(), create: jest.fn() };
+  const certifications = { find: jest.fn() };
   let service: DocumentsService;
 
   beforeEach(async () => {
@@ -37,6 +39,7 @@ describe('DocumentsService eligibility', () => {
         { provide: getModelToken(User.name), useValue: users },
         { provide: getModelToken(Project.name), useValue: projects },
         { provide: getModelToken(Activity.name), useValue: activities },
+        { provide: getModelToken(Certification.name), useValue: certifications },
       ],
     }).compile();
     service = module.get(DocumentsService);
@@ -73,6 +76,84 @@ describe('DocumentsService eligibility', () => {
     });
   });
 
+    it('lists certification recognitions when no projects exist', async () => {
+      recognitions.find.mockReturnValue({
+        select: () => ({ sort: () => ({ lean: () => Promise.resolve([{ folio: '123' }]) }) }),
+      });
+      await expect(service.list()).resolves.toEqual([{ folio: '123', hasTeam: null }]);
+      expect(projects.find).not.toHaveBeenCalled();
+    });
+
+    describe('certification recognition', () => {
+      const id = '507f1f77bcf86cd799439014';
+      const issuedAt = new Date('2026-12-01T18:00:00Z');
+      const existing = {
+        userId: new Types.ObjectId(userId), issuedAt, folio: '123', year: 2026,
+        fileId: new Types.ObjectId(), recognitionType: RecognitionType.ASESORIA_CERTIFICACIONES,
+        periodicity: 'term' as const, periodYear: 2026, period: DashboardPeriod.C2,
+        includeStudents: false, includeRequested: false,
+      };
+      beforeEach(() => {
+        users.findOne.mockReturnValue({ populate: jest.fn().mockResolvedValue({
+          _id: new Types.ObjectId(userId), givenName: 'Ana', familyName: 'Pérez',
+          title: 'Dra.', email: 'ana@example.test', division: { name: 'Industrial' },
+        }) });
+        certifications.find.mockReturnValue({ select: () => ({ lean: () => Promise.resolve([
+          { academy: 'Siemens', issuer: 'Emisor', software: 'Solid Edge', level: '1',
+            status: 'completed', studentEmail: 'student@example.test', studentName: 'Estudiante' },
+        ]) }) });
+        recognitions.findById.mockResolvedValue(existing);
+        recognitions.findOneAndUpdate.mockResolvedValue({});
+        recognitions.create.mockResolvedValue({});
+        jest.mocked(renderCertificationRecognition).mockResolvedValue(Buffer.from('%PDF'));
+        jest.mocked(renderRecognitionDocx).mockResolvedValue(Buffer.from('docx'));
+        const stream = Object.assign(new Writable({ write(_chunk, _encoding, callback) { callback(); } }), { id: new Types.ObjectId() });
+        Object.defineProperty(service, 'bucket', { value: {
+          openUploadStream: jest.fn().mockReturnValue(stream), delete: jest.fn().mockResolvedValue(undefined),
+        } });
+      });
+
+      it('creates without a project and filters by advisor, dates and completed status', async () => {
+        await service.create({ userId, folio: 'abc', recognitionType: RecognitionType.ASESORIA_CERTIFICACIONES,
+          periodicity: 'term', periodYear: 2026, period: DashboardPeriod.C2 });
+        expect(certifications.find).toHaveBeenCalledWith({
+          advisor: new Types.ObjectId(userId),
+          issueDate: { $gte: new Date('2026-05-01T00:00:00Z'), $lt: new Date('2026-09-01T00:00:00Z') },
+          status: { $in: ['completed'] },
+        });
+        expect(renderCertificationRecognition).toHaveBeenCalledWith(expect.objectContaining({
+          userName: 'Ana Pérez', division: 'Industrial', totalStudents: 1,
+          students: undefined, includeRequested: false,
+        }));
+        expect(recognitions.create).toHaveBeenCalledWith(expect.objectContaining({
+          periodicity: 'term', periodYear: 2026, includeStudents: false, includeRequested: false,
+        }));
+        expect(projects.findById).not.toHaveBeenCalled();
+      });
+
+      it('refreshes with saved options and downloads current data as DOCX', async () => {
+        await service.refresh(id);
+        expect(renderCertificationRecognition).toHaveBeenCalledWith(expect.objectContaining({ folio: '123' }));
+        await service.getFileDocx(id);
+        expect(renderRecognitionDocx).toHaveBeenCalledWith(expect.objectContaining({ periodLabel: 'Cuatrimestre mayo–agosto 2026' }));
+        expect(certifications.find).toHaveBeenCalledTimes(2);
+      });
+
+      it('persists edited annual options and includes requested certifications', async () => {
+        await service.update(id, { periodicity: 'annual', includeStudents: true, includeRequested: true });
+        expect(certifications.find).toHaveBeenCalledWith(expect.objectContaining({
+          status: { $in: ['completed', 'requested'] },
+          issueDate: { $gte: new Date('2026-01-01T00:00:00Z'), $lt: new Date('2027-01-01T00:00:00Z') },
+        }));
+        expect(recognitions.findOneAndUpdate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          periodicity: 'annual', includeStudents: true, includeRequested: true,
+        }), expect.anything());
+      });
+
+      it('rejects switching a certification document to a project type', async () => {
+        await expect(service.update(id, { recognitionType: RecognitionType.CONSTANCIA })).rejects.toBeInstanceOf(BadRequestException);
+      });
+    });
   it('lists owned or active selected team projects, excluding other memberships', async () => {
     const fixtures = [
       { _id: projectId, name: 'Owner', owner: userId },

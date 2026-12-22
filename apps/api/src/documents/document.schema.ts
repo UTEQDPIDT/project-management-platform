@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { RecognitionType } from '@repo/types';
+import { DashboardPeriod, RecognitionType } from '@repo/types';
 import mongoose, { Document } from 'mongoose';
 
 @Schema({ timestamps: true })
@@ -16,11 +16,11 @@ export class Recognition extends Document {
   @Prop({ default: '' })
   userAvatarUrl: string;
 
-  @Prop({ type: mongoose.Schema.Types.ObjectId, required: true })
-  projectId: mongoose.Types.ObjectId;
+  @Prop({ type: mongoose.Schema.Types.ObjectId })
+  projectId?: mongoose.Types.ObjectId;
 
-  @Prop({ required: true })
-  projectName: string;
+  @Prop()
+  projectName?: string;
 
   @Prop({ required: true })
   folio: string;
@@ -36,6 +36,21 @@ export class Recognition extends Document {
 
   @Prop({ type: String, enum: RecognitionType, default: RecognitionType.CONSTANCIA })
   recognitionType: RecognitionType;
+
+  @Prop({ type: String, enum: ['annual', 'term'] })
+  periodicity?: 'annual' | 'term';
+
+  @Prop({ type: Number, min: 1900, max: 9999 })
+  periodYear?: number;
+
+  @Prop({ type: String, enum: Object.values(DashboardPeriod) })
+  period?: DashboardPeriod;
+
+  @Prop({ type: Boolean, default: false })
+  includeStudents?: boolean;
+
+  @Prop({ type: Boolean, default: false })
+  includeRequested?: boolean;
 
   @Prop({ type: Boolean, default: false })
   useTeamRoles: boolean;

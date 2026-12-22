@@ -25,9 +25,19 @@ describe('DashboardController', () => {
     expect(controller).toBeDefined();
   });
 
-  it('passes the certification period and year to the service', () => {
-    controller.getCertificationsDashboard(DashboardPeriod.C3, '2026');
-    expect(dashboardServiceMock.getCertificationsDashboard).toHaveBeenCalledWith(DashboardPeriod.C3, 2026);
-    expect(() => controller.getCertificationsDashboard(DashboardPeriod.C1, '2026.5')).toThrow('year debe ser un numero entero valido');
+  it('passes the certification period and year to the service', async () => {
+    const expectedResult = { total: 10 };
+    dashboardServiceMock.getCertificationsDashboard.mockResolvedValueOnce(expectedResult);
+
+    const result = await controller.getCertificationsDashboard(DashboardPeriod.C3, '2026');
+
+    expect(result).toEqual(expectedResult);
+    expect(dashboardServiceMock.getCertificationsDashboard).toHaveBeenCalledWith(
+      DashboardPeriod.C3,
+      2026,
+    );
+    expect(() =>
+      controller.getCertificationsDashboard(DashboardPeriod.C1, '2026.5'),
+    ).toThrow('year debe ser un numero entero valido');
   });
 });

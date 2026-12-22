@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import PDFDocument from 'pdfkit';
 import { PDFDocument as PDFLibDocument } from 'pdf-lib';
 import { RecognitionType, Status } from '@repo/types';
+import { CertificationRecognitionContent } from './certification-recognition';
 
 export type RecognitionContent = {
   recognitionType: RecognitionType;
@@ -138,6 +139,18 @@ function justifiedText(doc: PDFKit.PDFDocument, runs: TextRun[]) {
 }
 
 export async function renderRecognition(content: RecognitionContent): Promise<Buffer> {
+  return renderLetterheadPdf((doc) => {
+    doc.text(`Querétaro, Qro., ${date(content.issuedAt)}`, { align: 'right' });
+    doc.text(`UTEQ/DPIDT/INV/${content.folio}/${content.year}`, { align: 'right' });
+    if (content.recognitionType === RecognitionType.RECOMENDACION) {
+      renderRecomendacion(doc, content);
+    } else {
+      renderConstancia(doc, content);
+    }
+  });
+}
+
+async function renderLetterheadPdf(render: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
   const templatePath = process.env.LETTERHEAD_PATH ||
     resolve(__dirname, '../../../web/app/letterhead.pdf');
   const template = await PDFLibDocument.load(await readFile(templatePath));
@@ -159,15 +172,7 @@ export async function renderRecognition(content: RecognitionContent): Promise<Bu
     doc.on('error', reject);
   });
   doc.font('Arimo').fontSize(10);
-  doc.text(`Querétaro, Qro., ${date(content.issuedAt)}`, { align: 'right' });
-  doc.text(`UTEQ/DPIDT/INV/${content.folio}/${content.year}`, { align: 'right' });
-  
-  if (content.recognitionType === RecognitionType.RECOMENDACION) {
-    renderRecomendacion(doc, content);
-  } else {
-    renderConstancia(doc, content);
-  }
-  
+  render(doc);
   doc.end();
 
   const textPdf = await PDFLibDocument.load(await rendered);
@@ -183,6 +188,98 @@ export async function renderRecognition(content: RecognitionContent): Promise<Bu
     page.drawPage(textPage);
   }
   return Buffer.from(await result.save());
+}
+
+export async function renderCertificationRecognition(content: CertificationRecognitionContent): Promise<Buffer> {
+  return renderLetterheadPdf((doc) => {
+    doc.text(`Querétaro, Qro., ${date(content.issuedAt)}`, { align: 'right' });
+    doc.text(`UTEQ/DPIDT/INV/${content.folio}/${content.year}`, { align: 'right' });
+    doc.font('Arimo-Bold').text('Asunto: Constancia de asesoría en certificaciones', { align: 'right' });
+    doc.moveDown(1.5).text('A QUIEN CORRESPONDA').moveDown();
+    doc.font('Arimo').text(
+      `La Dirección de Posgrado, Investigación y Desarrollo Tecnológico, por medio de la presente, hace constar que el/la ${[content.userTitle, content.userName].filter(Boolean).join(' ')} se encuentra registrado(a) en la Plataforma de Registro de Eventos y Proyectos (PREP) de la Universidad Tecnológica de Querétaro como asesor(a) de estudiantes en procesos de certificación tecnológica durante el ${content.periodLabel}, con las siguientes características:`,
+      { align: 'justify' },
+    );
+    doc.moveDown();
+    const rows = [
+      ['Campo', 'Especificación'],
+      ['Periodo', content.periodLabel],
+      ['Total de estudiantes asesorados', String(content.totalStudents)],
+      [content.includeRequested ? 'Certificaciones concluidas / en proceso' : 'Certificaciones concluidas', content.includeRequested ? `${content.completed} / ${content.requested}` : String(content.completed)],
+      ['Academias', content.academies.join(', ') || '—'],
+      ['División', content.division || 'No especificada'],
+    ];
+    renderCertificationTable(doc, rows, [0.42, 0.58]);
+    doc.moveDown().font('Arimo-Bold').text('Desglose de certificaciones asesoradas:').moveDown(0.5);
+    renderCertificationTable(doc, [
+      ['Academia', 'Emisor', 'Software', 'Nivel', 'Estudiantes'],
+      ...content.breakdown.map((row) => [row.academy, row.issuer, row.software, row.level, String(row.students)]),
+    ], [0.22, 0.22, 0.22, 0.13, 0.21]);
+    if (content.students) {
+      doc.moveDown().font('Arimo-Bold').text('Estudiantes asesorados:').font('Arimo');
+      for (const student of content.students) doc.text(`${student.name} (${student.email})`);
+    }
+    doc.moveDown().text('Se extiende la presente constancia a petición del/la interesado(a) y para los fines académicos o administrativos a los que haya lugar.', { align: 'justify' });
+    doc.moveDown(2).font('Arimo-Bold').text('ATENTAMENTE', { align: 'center' });
+    doc.moveDown(3).text('Dr. Juan Manuel Peña Aguilar', { align: 'center' });
+    doc.font('Arimo').text('Director de Posgrado, Investigación y Desarrollo Tecnológico', { align: 'center' });
+  });
+}
+
+function renderCertificationTable(doc: PDFKit.PDFDocument, rows: string[][], proportions: number[]) {
+  const left = doc.page.margins.left;
+  const width = doc.page.width - left - doc.page.margins.right;
+  const cellWidths = proportions.map((proportion) => width * proportion);
+  for (const [index, row] of rows.entries()) {
+    doc.font(index === 0 ? 'Arimo-Bold' : 'Arimo').fontSize(9);
+    const lines = row.map((text, column) => {
+      const wrapped: string[] = [];
+      let line = '';
+      for (const word of text.split(/\s+/)) {
+        let part = word;
+        if (line && doc.widthOfString(`${line} ${part}`) > cellWidths[column] - 8) {
+          wrapped.push(line);
+          line = '';
+        }
+        while (part && doc.widthOfString(part) > cellWidths[column] - 8) {
+          let length = part.length;
+          while (length > 1 && doc.widthOfString(part.slice(0, length)) > cellWidths[column] - 8) length--;
+          wrapped.push(part.slice(0, length));
+          part = part.slice(length);
+        }
+        if (part) line = line ? `${line} ${part}` : part;
+      }
+      if (line || !wrapped.length) wrapped.push(line);
+      return wrapped;
+    });
+    const lineHeight = doc.currentLineHeight(true);
+    const totalLines = Math.max(...lines.map((cell) => cell.length));
+    let offset = 0;
+    while (offset < totalLines) {
+      const remaining = doc.page.height - doc.page.margins.bottom - doc.y;
+      const availableLines = Math.floor((remaining - 8) / lineHeight);
+      if (availableLines < 1) {
+        doc.addPage();
+        continue;
+      }
+      const count = Math.min(availableLines, totalLines - offset);
+      const height = count * lineHeight + 8;
+      const y = doc.y;
+      let x = left;
+      row.forEach((_text, column) => {
+        doc.rect(x, y, cellWidths[column], height).stroke();
+        lines[column].slice(offset, offset + count).forEach((line, lineIndex) => {
+          doc.text(line, x + 4, y + 4 + lineIndex * lineHeight, { lineBreak: false });
+        });
+        x += cellWidths[column];
+      });
+      doc.x = left;
+      doc.y = y + height;
+      offset += count;
+      if (offset < totalLines) doc.addPage();
+    }
+  }
+  doc.font('Arimo').fontSize(10);
 }
 
 function renderActivityWithIndentation(doc: PDFKit.PDFDocument, activity: { name: string; dueDate?: Date }) {

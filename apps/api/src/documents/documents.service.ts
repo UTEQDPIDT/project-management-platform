@@ -8,8 +8,10 @@ import { Project } from '../schemas/project.schema';
 import { User } from '../schemas/user.schema';
 import { Recognition } from './document.schema';
 import { CreateRecognitionDto, UpdateRecognitionDto } from './dto/recognition.dto';
-import { RecognitionContent, renderRecognition } from './recognition-pdf';
+import { RecognitionContent, renderRecognition, renderCertificationRecognition } from './recognition-pdf';
 import { renderRecognitionDocx } from './recognition-docx';
+import { Certification } from '../certifications/certification.schema';
+import { certificationPeriod, CertificationRecognitionOptions, summarizeCertifications } from './certification-recognition';
 
 @Injectable()
 export class DocumentsService {
@@ -22,6 +24,7 @@ export class DocumentsService {
     @InjectModel(User.name) private readonly users: Model<User>,
     @InjectModel(Project.name) private readonly projects: Model<Project>,
     @InjectModel(Activity.name) private readonly activities: Model<Activity>,
+    @InjectModel(Certification.name) private readonly certifications: Model<Certification>,
   ) {
     this.bucket = new mongo.GridFSBucket(connection.db, { bucketName: 'recognitions' });
   }
@@ -62,14 +65,64 @@ export class DocumentsService {
 
   async list() {
     const recognitions = await this.recognitions.find().select('-fileId').sort({ issuedAt: -1 }).lean();
-    const projectIds = [...new Set(recognitions.map((recognition) => recognition.projectId.toString()))];
-    if (projectIds.length === 0) return [];
-    const projects = await this.projects.find({ _id: { $in: projectIds } }).select('team').lean();
+    const projectIds = [...new Set(recognitions.flatMap((recognition) => recognition.projectId ? [recognition.projectId.toString()] : []))];
+    const projects = projectIds.length ? await this.projects.find({ _id: { $in: projectIds } }).select('team').lean() : [];
     const projectTeams = new Map(projects.map((project) => [project._id.toString(), Boolean(project.team)]));
     return recognitions.map((recognition) => ({
       ...recognition,
-      hasTeam: projectTeams.get(recognition.projectId.toString()) ?? null,
+      hasTeam: recognition.projectId ? projectTeams.get(recognition.projectId.toString()) ?? null : null,
     }));
+  }
+
+  private certificationOptions(source: {
+    periodicity?: 'annual' | 'term';
+    periodYear?: number;
+    period?: CertificationRecognitionOptions['period'];
+    includeStudents?: boolean;
+    includeRequested?: boolean;
+  }): CertificationRecognitionOptions {
+    if (!source.periodicity || source.periodYear === undefined) {
+      throw new BadRequestException('Selecciona la periodicidad y el año.');
+    }
+    const options = {
+      periodicity: source.periodicity,
+      periodYear: source.periodYear,
+      period: source.period,
+      includeStudents: source.includeStudents ?? false,
+      includeRequested: source.includeRequested ?? false,
+    };
+    certificationPeriod(options);
+    return options;
+  }
+
+  private async buildCertificationContent(
+    userId: string,
+    issuedAt: Date,
+    folio: string,
+    year: number,
+    options: CertificationRecognitionOptions,
+  ) {
+    this.validId(userId);
+    const user = await this.users.findOne({ _id: userId, type: UserType.MAESTRO })
+      .populate('division', 'name');
+    if (!user) throw new NotFoundException('Docente no encontrado.');
+    const userName = [user.givenName, user.familyName].filter(Boolean).join(' ');
+    if (!userName) throw new BadRequestException('El docente no tiene nombre registrado.');
+    const period = certificationPeriod(options);
+    const records = await this.certifications.find({
+      advisor: new Types.ObjectId(userId),
+      issueDate: { $gte: period.start, $lt: period.end },
+      status: { $in: options.includeRequested ? ['completed', 'requested'] : ['completed'] },
+    }).select('academy issuer software level status studentName studentEmail').lean();
+    const content = {
+      issuedAt, folio, year, userName,
+      userTitle: user.title || '',
+      division: user.division?.name || '',
+      periodLabel: period.label,
+      includeRequested: options.includeRequested,
+      ...summarizeCertifications(records, options),
+    };
+    return { user, userName, content };
   }
 
   async getFile(id: string): Promise<Buffer> {
@@ -228,6 +281,14 @@ export class DocumentsService {
     const recognition = await this.recognitions.findById(id);
     if (!recognition) throw new NotFoundException('Constancia no encontrada.');
 
+    if (recognition.recognitionType === RecognitionType.ASESORIA_CERTIFICACIONES) {
+      const { content } = await this.buildCertificationContent(
+        recognition.userId.toString(), recognition.issuedAt, recognition.folio, recognition.year,
+        this.certificationOptions(recognition),
+      );
+      return renderRecognitionDocx(content);
+    }
+    if (!recognition.projectId) throw new BadRequestException('La constancia no tiene proyecto.');
     const { content } = await this.buildContent({
       userId: recognition.userId.toString(),
       projectId: recognition.projectId.toString(),
@@ -295,6 +356,25 @@ export class DocumentsService {
     const folio = dto.folio.toUpperCase();
     const recognitionType = dto.recognitionType || RecognitionType.CONSTANCIA;
 
+    if (recognitionType === RecognitionType.ASESORIA_CERTIFICACIONES) {
+      const options = this.certificationOptions(dto);
+      const { user, userName, content } = await this.buildCertificationContent(dto.userId, issuedAt, folio, year, options);
+      const pdf = await renderCertificationRecognition(content);
+      const fileId = await this.upload(pdf);
+      try {
+        return await this.recognitions.create({
+          userId: user._id, userName, userEmail: user.email, userAvatarUrl: user.avatarUrl,
+          issuedAt, folio, year, fileId, recognitionType, ...options,
+        });
+      } catch (error) {
+        await this.cleanup(fileId);
+        if (error instanceof Error && 'code' in error && error.code === 11000) {
+          throw new ConflictException('El folio ya existe para este año.');
+        }
+        throw error;
+      }
+    }
+    if (!dto.projectId) throw new BadRequestException('Selecciona un proyecto.');
     const { user, project, userName, pdf, customUserName, customHours } = await this.prepare(
       dto.userId,
       dto.projectId,
@@ -347,9 +427,44 @@ export class DocumentsService {
     if (!existing) throw new NotFoundException('Constancia no encontrada.');
 
     const recognitionType = dto?.recognitionType || existing.recognitionType || RecognitionType.CONSTANCIA;
+    if ((recognitionType === RecognitionType.ASESORIA_CERTIFICACIONES) !==
+        (existing.recognitionType === RecognitionType.ASESORIA_CERTIFICACIONES)) {
+      throw new BadRequestException('No se puede cambiar entre constancias de proyecto y de certificaciones.');
+    }
     const folio = dto?.folio ? dto.folio.toUpperCase() : existing.folio;
     const useTeamRoles = dto?.useTeamRoles ?? existing.useTeamRoles ?? false;
 
+    if (recognitionType === RecognitionType.ASESORIA_CERTIFICACIONES) {
+      const options = this.certificationOptions({
+        periodicity: dto?.periodicity ?? existing.periodicity,
+        periodYear: dto?.periodYear ?? existing.periodYear,
+        period: dto?.period ?? existing.period,
+        includeStudents: dto?.includeStudents ?? existing.includeStudents,
+        includeRequested: dto?.includeRequested ?? existing.includeRequested,
+      });
+      const { user, userName, content } = await this.buildCertificationContent(
+        existing.userId.toString(), existing.issuedAt, folio, existing.year, options,
+      );
+      const fileId = await this.upload(await renderCertificationRecognition(content));
+      let updated: Recognition | null;
+      try {
+        updated = await this.recognitions.findOneAndUpdate(
+          { _id: id, fileId: existing.fileId },
+          { userName, userEmail: user.email, userAvatarUrl: user.avatarUrl, folio, fileId, ...options },
+          { new: true, runValidators: true },
+        );
+        if (!updated) throw new ConflictException('La constancia fue modificada por otro usuario. Actualice la página.');
+      } catch (error) {
+        await this.cleanup(fileId);
+        if (error instanceof Error && 'code' in error && error.code === 11000) {
+          throw new ConflictException('El folio ya existe para este año.');
+        }
+        throw error;
+      }
+      await this.cleanup(existing.fileId);
+      return updated;
+    }
+    if (!existing.projectId) throw new BadRequestException('La constancia no tiene proyecto.');
     const { user, project, userName, pdf } = await this.prepare(
       existing.userId.toString(),
       existing.projectId.toString(),

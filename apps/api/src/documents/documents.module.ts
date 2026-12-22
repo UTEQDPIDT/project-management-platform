@@ -7,6 +7,7 @@ import { User, UserSchema } from '../schemas/user.schema';
 import { DocumentsController } from './documents.controller';
 import { DocumentsService } from './documents.service';
 import { Recognition, RecognitionSchema } from './document.schema';
+import { Certification, CertificationSchema } from '../certifications/certification.schema';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { Recognition, RecognitionSchema } from './document.schema';
       { name: Project.name, schema: ProjectSchema },
       { name: Team.name, schema: TeamSchema },
       { name: Activity.name, schema: ActivitySchema },
+      { name: Certification.name, schema: CertificationSchema },
     ]),
   ],
   controllers: [DocumentsController],

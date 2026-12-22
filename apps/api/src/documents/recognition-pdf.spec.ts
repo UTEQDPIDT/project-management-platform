@@ -1,7 +1,8 @@
 import PDFKit from 'pdfkit';
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { RecognitionType, Status } from '@repo/types';
-import { renderRecognition, RecognitionContent } from './recognition-pdf';
+import { renderRecognition, renderCertificationRecognition, RecognitionContent } from './recognition-pdf';
+import { renderRecognitionDocx } from './recognition-docx';
 
 describe('recognition PDF', () => {
   const content: RecognitionContent = {
@@ -169,6 +170,57 @@ describe('recognition PDF', () => {
       if (previous === undefined) delete process.env.LETTERHEAD_PATH;
       else process.env.LETTERHEAD_PATH = previous;
     }
+  });
+
+  it('renders certification details and optional student lists in both formats', async () => {
+    const certification = {
+      issuedAt: content.issuedAt, folio: '123', year: 2026,
+      userName: 'María Peña', userTitle: 'Dra.', division: 'Industrial',
+      periodLabel: 'Cuatrimestre mayo–agosto 2026', totalStudents: 1,
+      completed: 2, requested: 1, includeRequested: true, academies: ['Siemens'],
+      breakdown: [{ academy: 'Siemens', issuer: 'Xcelerator', software: 'Tecnomatix', level: '1', students: 1 }],
+      students: [{ name: 'Ana López', email: 'ana@example.test' }],
+    };
+    const pdf = await renderCertificationRecognition(certification);
+    const text = (await textRuns(pdf)).map((run) => run.text).join(' ');
+    for (const expected of ['asesoría en certificaciones', 'mayo–agosto', 'Siemens', 'Tecnomatix', 'Ana López', 'ana@example.test', '2 / 1']) {
+      expect(text).toContain(expected);
+    }
+    const docx = await renderRecognitionDocx(certification);
+    expect(docx.subarray(0, 4).toString('hex')).toBe('504b0304');
+    // docx already depends on jszip; use it to inspect the generated document.
+    const zip: { loadAsync(data: Buffer): Promise<{ file(name: string): { async(type: 'string'): Promise<string> } | null }> } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require(require.resolve('jszip', { paths: [require.resolve('docx')] }));
+    const document = await zip.loadAsync(docx);
+    const xml = await document.file('word/document.xml')?.async('string');
+    expect(xml).toContain('Asunto: Constancia de asesoría en certificaciones');
+    expect(xml).toContain('Ana López (ana@example.test)');
+    expect(xml).toContain('Certificaciones concluidas / en proceso');
+    expect(xml).toContain('2 / 1');
+    const withoutOptional = await renderRecognitionDocx({
+      ...certification, includeRequested: false, students: undefined,
+    });
+    const withoutXml = await (await zip.loadAsync(withoutOptional)).file('word/document.xml')?.async('string');
+    expect(withoutXml).not.toContain('Estudiantes asesorados:');
+    expect(withoutXml).not.toContain('Certificaciones concluidas / en proceso');
+  });
+
+  it('paginates long certification breakdowns and student lists', async () => {
+    const pdf = await renderCertificationRecognition({
+      issuedAt: content.issuedAt, folio: '123', year: 2026,
+      userName: 'María Peña', userTitle: 'Dra.', division: 'Industrial',
+      periodLabel: 'Año 2026', totalStudents: 80, completed: 80, requested: 0,
+      includeRequested: false, academies: Array.from({ length: 60 }, (_, i) => `Academia ${i}`),
+      breakdown: Array.from({ length: 80 }, (_, i) => ({
+        academy: `Academia ${i}`, issuer: 'Emisor', software: 'Software', level: '1', students: 1,
+      })),
+      students: Array.from({ length: 80 }, (_, i) => ({ name: `Estudiante ${i}`, email: `alumno${i}@example.test` })),
+    });
+    expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThan(2);
+    const text = (await textRuns(pdf)).map((run) => run.text).join(' ');
+    expect(text).toContain('alumno79@example.test');
+    expect(text).toContain('Dr. Juan Manuel Peña Aguilar');
   });
 });
 

@@ -89,6 +89,17 @@ http://localhost:3001/api/docs
 
 ### Certifications
 
+Administrators can generate an `asesoria_certificaciones` recognition for a
+teacher without a project. Specify `periodicity` (`term` or `annual`),
+`periodYear`, and `period` (`C1`, `C2`, or `C3`) for a term. Optional
+`includeStudents` and `includeRequested` default to false. The issue date
+determines the period; completed certifications are included by default.
+Students are deduplicated by case-insensitive email, while completed/requested
+totals count certification records. Records must have an email, and must also
+have a name when the student list is requested. The PDF preview is generated
+when the recognition is created or refreshed; the DOCX is generated from
+current data on download, so refresh the recognition to update the preview.
+
 Authenticated users can register their own certification with `POST /certifications`
 (multipart fields `academy`, `issuer`, `software`, `level`, `issueDate` in
 `YYYY-MM-DD` format, and `file`). PDFs are limited to 5 MiB. `GET /certifications`
