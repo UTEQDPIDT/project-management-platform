@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DataTable, facetedFilter, fuzzyFilter, type FacetedFilterConfig } from '@/components/ui/data-table';
+import { DashboardPeriod, RecognitionType } from '@repo/types';
 
 type Recognition = {
   _id: string;
@@ -26,19 +27,29 @@ type Recognition = {
   userName: string;
   userEmail: string;
   userAvatarUrl?: string;
-  projectName: string;
+  projectName?: string;
   hasTeam: boolean | null;
   folio: string;
   year: number;
   issuedAt: string;
-  recognitionType?: 'constancia' | 'recomendacion';
+  recognitionType?: RecognitionType;
   useTeamRoles?: boolean;
+  periodicity?: 'annual' | 'term';
+  periodYear?: number;
+  period?: DashboardPeriod;
+  includeStudents?: boolean;
+  includeRequested?: boolean;
 };
 type Teacher = { _id: string; givenName: string; familyName: string; email: string };
 type Project = { _id: string; name: string };
 
 function recognitionFileName(recognition: Recognition) {
   return `${recognition.recognitionType || 'constancia'}-${recognition.folio}-${recognition.year}.pdf`;
+}
+
+function recognitionLabel(type?: string) {
+  if (type === RecognitionType.ASESORIA_CERTIFICACIONES) return 'Asesoría de certificaciones';
+  return type === RecognitionType.RECOMENDACION ? 'Recomendación de horas' : 'Constancia';
 }
 
 function downloadBlob(url: string, fileName: string) {
@@ -70,6 +81,13 @@ export default function ConstanciasPage() {
   const [customHours, setCustomHours] = useState('1');
   const [useCustomHours, setUseCustomHours] = useState(false);
   const [useTeamRoles, setUseTeamRoles] = useState(false);
+  const [periodicity, setPeriodicity] = useState<'annual' | 'term'>('term');
+  const [periodYear, setPeriodYear] = useState(String(new Date().getFullYear()));
+  const [period, setPeriod] = useState<DashboardPeriod>(DashboardPeriod.C1);
+  const [includeStudents, setIncludeStudents] = useState(false);
+  const [includeRequested, setIncludeRequested] = useState(false);
+  const isCertification = recognitionType === RecognitionType.ASESORIA_CERTIFICACIONES;
+  const validPeriodYear = /^\d{4}$/.test(periodYear) && Number(periodYear) >= 1900;
   const [preview, setPreview] = useState<Recognition | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -89,17 +107,18 @@ export default function ConstanciasPage() {
   const projects = useQuery({
     queryKey: ['recognition-projects', userId],
     queryFn: async () => (await api.get<Project[]>('/documents/projects', { params: { userId } })).data,
-    enabled: open && Boolean(userId),
+    enabled: open && Boolean(userId) && !isCertification,
   });
   const save = useMutation({
     mutationFn: async () => api.post('/documents', {
       userId,
-      projectId,
+      projectId: isCertification ? undefined : projectId,
       folio,
       recognitionType,
       useTeamRoles,
       customUserName: useCustomUserName ? customUserName : undefined,
       customHours: useCustomHours && recognitionType === 'recomendacion' ? parseInt(customHours, 10) : undefined,
+      ...(isCertification ? { periodicity, periodYear: Number(periodYear), period: periodicity === 'term' ? period : undefined, includeStudents, includeRequested } : {}),
     }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['recognitions'] });
@@ -132,6 +151,7 @@ export default function ConstanciasPage() {
       useTeamRoles,
       customUserName: useCustomUserName ? customUserName : undefined,
       customHours: useCustomHours && recognitionType === 'recomendacion' ? parseInt(customHours, 10) : undefined,
+      ...(isCertification ? { periodicity, periodYear: Number(periodYear), period: periodicity === 'term' ? period : undefined, includeStudents, includeRequested } : {}),
     }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['recognitions'] });
@@ -158,6 +178,11 @@ export default function ConstanciasPage() {
     setCustomHours('1');
     setUseCustomHours(false);
     setUseTeamRoles(false);
+    setPeriodicity('term');
+    setPeriodYear(String(new Date().getFullYear()));
+    setPeriod(DashboardPeriod.C1);
+    setIncludeStudents(false);
+    setIncludeRequested(false);
     setOpen(true);
   };
   const closePreview = () => {
@@ -176,6 +201,11 @@ export default function ConstanciasPage() {
     setCustomHours('1');
     setUseCustomHours(false);
     setUseTeamRoles(recognition.useTeamRoles ?? false);
+    setPeriodicity(recognition.periodicity ?? 'term');
+    setPeriodYear(String(recognition.periodYear ?? new Date().getFullYear()));
+    setPeriod(recognition.period ?? DashboardPeriod.C1);
+    setIncludeStudents(recognition.includeStudents ?? false);
+    setIncludeRequested(recognition.includeRequested ?? false);
     setEditing(recognition);
   };
   const openPreview = async (recognition: Recognition) => {
@@ -223,6 +253,47 @@ export default function ConstanciasPage() {
     if (editing) update.mutate(editing._id);
   };
 
+  const certificationFields = (prefix: string) => (
+    <div className="space-y-4 border-t pt-4">
+      <div className="space-y-2">
+        <Label htmlFor={`${prefix}-periodicity`}>Periodicidad</Label>
+        <Select value={periodicity} onValueChange={(value: 'annual' | 'term') => setPeriodicity(value)}>
+          <SelectTrigger id={`${prefix}-periodicity`} className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="term">Cuatrimestral</SelectItem>
+            <SelectItem value="annual">Anual</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${prefix}-period-year`}>Año del periodo</Label>
+        <Input id={`${prefix}-period-year`} type="number" min="1900" max="9999" required value={periodYear} onChange={(event) => setPeriodYear(event.target.value)} />
+      </div>
+      {periodicity === 'term' && (
+        <div className="space-y-2">
+          <Label htmlFor={`${prefix}-period`}>Cuatrimestre</Label>
+          <Select value={period} onValueChange={(value: DashboardPeriod) => setPeriod(value)}>
+            <SelectTrigger id={`${prefix}-period`} className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={DashboardPeriod.C1}>C1 (enero–abril)</SelectItem>
+              <SelectItem value={DashboardPeriod.C2}>C2 (mayo–agosto)</SelectItem>
+              <SelectItem value={DashboardPeriod.C3}>C3 (septiembre–diciembre)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <Checkbox id={`${prefix}-students`} checked={includeStudents} onCheckedChange={(checked) => setIncludeStudents(checked === true)} />
+        <Label htmlFor={`${prefix}-students`} className="cursor-pointer font-normal">Incluir lista completa de estudiantes</Label>
+      </div>
+      <div className="flex items-center gap-2">
+        <Checkbox id={`${prefix}-requested`} checked={includeRequested} onCheckedChange={(checked) => setIncludeRequested(checked === true)} />
+        <Label htmlFor={`${prefix}-requested`} className="cursor-pointer font-normal">Incluir certificaciones solicitadas</Label>
+      </div>
+      <p className="text-sm text-muted-foreground">Se usa la fecha de emisión. La descarga editable utiliza datos actuales; actualiza el documento para renovar la vista previa.</p>
+    </div>
+  );
+
   const filters = useMemo<FacetedFilterConfig[]>(() => {
     const users = new Map<string, string>();
     const years = new Set<string>();
@@ -249,7 +320,7 @@ export default function ConstanciasPage() {
         title: 'Tipo',
         options: Array.from(types).map((type) => ({
           value: type,
-          label: type === 'constancia' ? 'Constancia' : 'Recomendación',
+          label: recognitionLabel(type),
         })),
       },
     ];
@@ -278,7 +349,7 @@ export default function ConstanciasPage() {
       header: 'Proyecto',
       cell: ({ row }) => (
         <div className="w-64 max-w-64 overflow-x-auto whitespace-nowrap" tabIndex={0} title={row.original.projectName}>
-          {row.original.projectName}
+          {row.original.projectName ?? 'No aplica'}
         </div>
       ),
     },
@@ -306,7 +377,7 @@ export default function ConstanciasPage() {
       filterFn: facetedFilter,
       cell: ({ row }) => {
         const type = row.original.recognitionType || 'constancia';
-        return type === 'constancia' ? 'Constancia' : 'Recomendación';
+        return recognitionLabel(type);
       },
     },
     {
@@ -363,13 +434,13 @@ export default function ConstanciasPage() {
         isLoading={previewLoading}
         errorMessage={previewError}
         onRetry={() => { if (preview) void openPreview(preview); }}
-        onDownload={() => { if (preview && previewUrl) downloadBlob(previewUrl, recognitionFileName(preview)); }}
+        onDownload={() => { if (preview) void downloadFile(preview); }}
       />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="grid-cols-1 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Crear documento</DialogTitle>
-            <DialogDescription>Selecciona un docente, un proyecto elegible, el tipo de documento y escribe el folio.</DialogDescription>
+            <DialogDescription>Selecciona el tipo de documento, el docente y los datos requeridos.</DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} className="min-w-0 w-full space-y-4">
             <div className="space-y-2">
@@ -379,6 +450,7 @@ export default function ConstanciasPage() {
                 <SelectContent className="w-[var(--radix-select-trigger-width)] max-w-[var(--radix-popper-available-width)]">
                   <SelectItem value="constancia">Constancia</SelectItem>
                   <SelectItem value="recomendacion">Recomendación de horas</SelectItem>
+                  <SelectItem value={RecognitionType.ASESORIA_CERTIFICACIONES}>Asesoría de certificaciones</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -392,7 +464,7 @@ export default function ConstanciasPage() {
               </Select>
               {teachers.isError && <p role="alert">No se pudieron cargar los docentes.</p>}
             </div>
-            <div className="space-y-2">
+            {!isCertification && <div className="space-y-2">
               <Label htmlFor="recognition-project">Proyecto</Label>
               <Select value={projectId} onValueChange={setProjectId} disabled={!userId || projects.isLoading}>
                 <SelectTrigger id="recognition-project" className="w-full min-w-0 max-w-full [&>span]:block [&>span]:min-w-0 [&>span]:truncate"><SelectValue placeholder="Selecciona un proyecto" /></SelectTrigger>
@@ -400,8 +472,9 @@ export default function ConstanciasPage() {
               </Select>
               {projects.isError && <p role="alert">No se pudieron cargar los proyectos.</p>}
               {userId && projects.data?.length === 0 && <p>No hay proyectos elegibles para este docente.</p>}
-            </div>
-            <div className="space-y-3 border-t pt-4">
+            </div>}
+            {isCertification && certificationFields('create')}
+            {!isCertification && <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
                 <Checkbox id="use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
                 <Label htmlFor="use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
@@ -409,8 +482,8 @@ export default function ConstanciasPage() {
               <p className="text-sm text-muted-foreground">
                 Marca esta casilla si deseas usar los roles del equipo. Si no hay equipo asociado al proyecto, se mantienen los roles de proyecto por defecto.
               </p>
-            </div>
-            <div className="space-y-3 border-t pt-4">
+            </div>}
+            {!isCertification && <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
                 <Checkbox id="use-custom-name" checked={useCustomUserName} onCheckedChange={(checked) => setUseCustomUserName(Boolean(checked))} />
                 <Label htmlFor="use-custom-name" className="cursor-pointer font-normal">Agregar nombre del docente manualmente</Label>
@@ -421,7 +494,7 @@ export default function ConstanciasPage() {
                   <Input id="custom-name" value={customUserName} onChange={(e) => setCustomUserName(e.target.value)} placeholder="Nombre completo" maxLength={200} />
                 </div>
               )}
-            </div>
+            </div>}
             {recognitionType === 'recomendacion' && (
               <div className="space-y-3 border-t pt-4">
                 <div className="flex items-center gap-2">
@@ -447,7 +520,7 @@ export default function ConstanciasPage() {
               <Label htmlFor="recognition-folio">Folio</Label>
               <Input id="recognition-folio" value={folio} onChange={(event) => setFolio(event.target.value)} required maxLength={40} pattern="[A-Za-z0-9-]+" />
             </div>
-            <DialogFooter><Button type="submit" disabled={!userId || !projectId || !folio || save.isPending}>{save.isPending ? 'Guardando...' : 'Guardar documento'}</Button></DialogFooter>
+            <DialogFooter><Button type="submit" disabled={!userId || (!isCertification && !projectId) || (isCertification && !validPeriodYear) || !folio || save.isPending}>{save.isPending ? 'Guardando...' : 'Guardar documento'}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -456,7 +529,7 @@ export default function ConstanciasPage() {
           <DialogHeader>
             <DialogTitle>Actualizar documento</DialogTitle>
             <DialogDescription>
-              Se reemplazará el archivo con la información actual del proyecto, conservando el usuario, el folio y la fecha de emisión.
+              Se reemplazará el archivo con la información actual, conservando el usuario, el folio y la fecha de emisión.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -501,19 +574,21 @@ export default function ConstanciasPage() {
               <Select value={recognitionType} onValueChange={setRecognitionType}>
                 <SelectTrigger id="edit-recognition-type" className="w-full min-w-0 max-w-full [&>span]:block [&>span]:min-w-0 [&>span]:truncate"><SelectValue placeholder="Selecciona un tipo" /></SelectTrigger>
                 <SelectContent className="w-[var(--radix-select-trigger-width)] max-w-[var(--radix-popper-available-width)]">
-                  <SelectItem value="constancia">Constancia</SelectItem>
-                  <SelectItem value="recomendacion">Recomendación de horas</SelectItem>
+                  {!isCertification && <SelectItem value="constancia">Constancia</SelectItem>}
+                  {!isCertification && <SelectItem value="recomendacion">Recomendación de horas</SelectItem>}
+                  {isCertification && <SelectItem value={RecognitionType.ASESORIA_CERTIFICACIONES}>Asesoría de certificaciones</SelectItem>}
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-3 border-t pt-4">
+            {isCertification && certificationFields('edit')}
+            {!isCertification && <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
                 <Checkbox id="edit-use-team-roles" checked={useTeamRoles} onCheckedChange={(checked) => setUseTeamRoles(checked === true)} />
                 <Label htmlFor="edit-use-team-roles" className="cursor-pointer font-normal">Usar roles del equipo</Label>
               </div>
               <p className="text-sm text-muted-foreground">Marca esta casilla si deseas usar los roles del equipo. Si no hay equipo asociado al proyecto, se mantienen los roles de proyecto por defecto.</p>
-            </div>
-            <div className="space-y-3 border-t pt-4">
+            </div>}
+            {!isCertification && <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
                 <Checkbox id="edit-use-custom-name" checked={useCustomUserName} onCheckedChange={(checked) => setUseCustomUserName(Boolean(checked))} />
                 <Label htmlFor="edit-use-custom-name" className="cursor-pointer font-normal">Agregar nombre del docente manualmente</Label>
@@ -524,7 +599,7 @@ export default function ConstanciasPage() {
                   <Input id="edit-custom-name" value={customUserName} onChange={(e) => setCustomUserName(e.target.value)} placeholder="Nombre completo" maxLength={200} />
                 </div>
               )}
-            </div>
+            </div>}
             {recognitionType === 'recomendacion' && (
               <div className="space-y-3 border-t pt-4">
                 <div className="flex items-center gap-2">
@@ -550,7 +625,7 @@ export default function ConstanciasPage() {
               <Label htmlFor="edit-recognition-folio">Folio</Label>
               <Input id="edit-recognition-folio" value={folio} onChange={(event) => setFolio(event.target.value)} required maxLength={40} pattern="[A-Za-z0-9-]+" />
             </div>
-            <DialogFooter><Button type="submit" disabled={!folio || update.isPending}>{update.isPending ? 'Guardando...' : 'Guardar cambios'}</Button></DialogFooter>
+            <DialogFooter><Button type="submit" disabled={!folio || (isCertification && !validPeriodYear) || update.isPending}>{update.isPending ? 'Guardando...' : 'Guardar cambios'}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

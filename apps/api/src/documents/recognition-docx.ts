@@ -7,6 +7,7 @@ import {
 } from 'docx';
 import { RecognitionContent } from './recognition-pdf';
 import { Status, RecognitionType } from '@repo/types';
+import { CertificationRecognitionContent } from './certification-recognition';
 
 const date = (value?: Date) =>
   value
@@ -71,7 +72,8 @@ function activitySection(title: string, items: RecognitionContent['activities'])
   ];
 }
 
-export async function renderRecognitionDocx(content: RecognitionContent): Promise<Buffer> {
+export async function renderRecognitionDocx(content: RecognitionContent | CertificationRecognitionContent): Promise<Buffer> {
+  if ('periodLabel' in content) return renderCertificationRecognitionDocxBody(content);
   const docContent: (Paragraph | Table)[] = [];
   const isRecommendation = content.recognitionType === RecognitionType.RECOMENDACION;
 
@@ -226,34 +228,85 @@ export async function renderRecognitionDocx(content: RecognitionContent): Promis
       alignment: AlignmentType.CENTER,
     }),
   );
-
   const header = await buildLetterheadHeader();
-
   const doc = new Document({
     numbering: {
-      config: [
-        {
-          reference: BULLETS,
-          levels: [
-            {
-              level: 0,
-              format: LevelFormat.BULLET,
-              text: '•',
-              alignment: AlignmentType.LEFT,
-              style: { paragraph: { indent: { left: 567, hanging: 283 } } },
-            },
-          ],
-        },
-      ],
+      config: [{
+        reference: BULLETS,
+        levels: [{
+          level: 0,
+          format: LevelFormat.BULLET,
+          text: '•',
+          alignment: AlignmentType.LEFT,
+          style: { paragraph: { indent: { left: 567, hanging: 283 } } },
+        }],
+      }],
     },
-    sections: [
-      {
+    sections: [{
+      properties: { page: { size: PAGE, margin: MARGINS } },
+      headers: header ? { default: header } : undefined,
+      children: docContent,
+    }],
+  });
+  return Buffer.from(await Packer.toBuffer(doc));
+}
+
+async function renderCertificationRecognitionDocxBody(content: CertificationRecognitionContent): Promise<Buffer> {
+    const paragraph = (text: string, options?: { bold?: boolean; alignment?: typeof AlignmentType[keyof typeof AlignmentType] }) =>
+      new Paragraph({
+        children: [arialRun(text, { bold: options?.bold })],
+        alignment: options?.alignment,
+        spacing: { after: 160 },
+      });
+    const table = (rows: string[][]) => new Table({
+      width: { size: 100, type: 'pct' },
+      rows: rows.map((columns, index) => new TableRow({
+        children: columns.map((value) => new TableCell({
+          margins: { top: 100, bottom: 100, left: 100, right: 100 },
+          children: [paragraph(value, { bold: index === 0 })],
+        })),
+      })),
+    });
+    const rows = [
+      ['Campo', 'Especificación'],
+      ['Periodo', content.periodLabel],
+      ['Total de estudiantes asesorados', String(content.totalStudents)],
+      [content.includeRequested ? 'Certificaciones concluidas / en proceso' : 'Certificaciones concluidas',
+        content.includeRequested ? `${content.completed} / ${content.requested}` : String(content.completed)],
+      ['Academias', content.academies.join(', ') || '—'],
+      ['División', content.division || 'No especificada'],
+    ];
+    const children: (Paragraph | Table)[] = [
+      paragraph(`Querétaro, Qro., ${date(content.issuedAt)}`, { alignment: AlignmentType.RIGHT }),
+      paragraph(`UTEQ/DPIDT/INV/${content.folio}/${content.year}`, { alignment: AlignmentType.RIGHT }),
+      paragraph('Asunto: Constancia de asesoría en certificaciones', { bold: true, alignment: AlignmentType.RIGHT }),
+      paragraph('A QUIEN CORRESPONDA', { bold: true }),
+      paragraph(`La Dirección de Posgrado, Investigación y Desarrollo Tecnológico, por medio de la presente, hace constar que el/la ${[content.userTitle, content.userName].filter(Boolean).join(' ')} se encuentra registrado(a) en la Plataforma de Registro de Eventos y Proyectos (PREP) de la Universidad Tecnológica de Querétaro como asesor(a) de estudiantes en procesos de certificación tecnológica durante el ${content.periodLabel}, con las siguientes características:`, { alignment: AlignmentType.JUSTIFIED }),
+      table(rows),
+      paragraph('Desglose de certificaciones asesoradas:', { bold: true }),
+      table([
+        ['Academia', 'Emisor', 'Software', 'Nivel', 'Estudiantes'],
+        ...content.breakdown.map((row) => [row.academy, row.issuer, row.software, row.level, String(row.students)]),
+      ]),
+    ];
+    if (content.students) {
+      children.push(paragraph('Estudiantes asesorados:', { bold: true }));
+      children.push(...content.students.map((student) => paragraph(`${student.name} (${student.email})`)));
+    }
+    children.push(
+      paragraph('Se extiende la presente constancia a petición del/la interesado(a) y para los fines académicos o administrativos a los que haya lugar.', { alignment: AlignmentType.JUSTIFIED }),
+      paragraph('ATENTAMENTE', { bold: true, alignment: AlignmentType.CENTER }),
+      new Paragraph({ text: '', spacing: { after: 600 } }),
+      paragraph('Dr. Juan Manuel Peña Aguilar', { bold: true, alignment: AlignmentType.CENTER }),
+      paragraph('Director de Posgrado, Investigación y Desarrollo Tecnológico', { alignment: AlignmentType.CENTER }),
+    );
+    const header = await buildLetterheadHeader();
+    const doc = new Document({
+      sections: [{
         properties: { page: { size: PAGE, margin: MARGINS } },
         headers: header ? { default: header } : undefined,
-        children: docContent,
-      },
-    ],
-  });
-
-  return Buffer.from(await Packer.toBuffer(doc));
+        children,
+      }],
+    });
+    return Buffer.from(await Packer.toBuffer(doc));
 }
